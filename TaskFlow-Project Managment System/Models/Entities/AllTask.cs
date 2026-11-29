@@ -1,4 +1,6 @@
-﻿namespace TaskFlow_Project_Managment_System.Models.Entities
+﻿using static TaskFlow_Project_Managment_System.Models.Enums.TaskPriority;
+
+namespace TaskFlow_Project_Managment_System.Models.Entities
 {
     public class AllTask
     {
@@ -7,27 +9,35 @@
         public string? Description { get; set; }
 
         public int ProjectId { get; set; }//FK From Project
-        public  Project projects { get; set; } = null!;// project nav
+        public Project projects { get; set; } = null!;// project nav
+
+
+        public int BoardColumnId { get; set; }
+        public BoardColumn BoardColumn { get; set; }
 
 
         public int CreatedByUserId { get; set; }// Fk From User
         public User CreatedByUser { get; set; } = null!;//user nav
 
-        public int? AssignedToUserId { get; set; }//FK From User
 
-        public User AssignedToUser { get; set; } = null!;//user nav
+        //public int? TaskAssignee { get; set; }//FK From User
 
-       
+        public Taskpriority Priority { get; set; }
 
-        //Priority and status in enums
+
+        public decimal? EstimatedTime { get; set; }
 
         public DateTime? DueDate { get; set; } // Optional: not every task has a deadline.
 
+        public ICollection<TaskAssignee> TaskAssignees { get; set; } = new List<TaskAssignee>();
+
+        public ICollection<SubTask> subtasks { get; set; } = new List<SubTask>();
+
+        public ICollection<TaskLabel> TaskLabels { get; set; } = new List<TaskLabel>();//just junction configuration
+        public ICollection<TaskCustomFieldValue> customFieldValues { get; set; } = new List<TaskCustomFieldValue>();
+        public ICollection<Comments> comments { get; set; } = new List<Comments>();
 
 
 
-        public int BoardColumnId { get; set; }
-
-        public BoardColumn BoardColumn { get; set; }
     }
 }

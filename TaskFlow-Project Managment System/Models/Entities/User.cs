@@ -14,9 +14,16 @@ namespace TaskFlow_Project_Managment_System.Models
 
 
 
-        public ICollection<WorkSpace> OwnedWorkspaces { get; set; } = new List<WorkSpace>();   // "owns"
+        public ICollection<WorkSpace?> OwnedWorkspaces { get; set; } = new List<WorkSpace>();   // "owns"
         public ICollection<Project> CreatedProjects { get; set; } = new List<Project>();       // "creates"
         public ICollection<AllTask> CreatedTasks { get; set; } = new List<AllTask>();        // "creates"
-        public ICollection<AllTask> AssignedTasks { get; set; } = new List<AllTask>();       // "assigned_to"
+        public ICollection<TaskAssignee> TaskAssignments { get; set; } = new List<TaskAssignee>();       // "assigned_to"
+        public ICollection<Comments> comments { get; set; } = new List<Comments>();
+
+
+
+
+
     }
+
 }
