@@ -9,7 +9,7 @@ namespace TaskFlow_Project_Managment_System.Context
         public WorkFlowContext(DbContextOptions<WorkFlowContext> options) : base(options) { }
 
 
-        public DbSet<User> Users { get; set; }
+        public DbSet<User> Users { get; set; } 
 
         public DbSet<WorkSpace> WorkSpaces { get; set; }
 
