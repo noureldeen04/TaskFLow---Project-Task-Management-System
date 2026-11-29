@@ -33,6 +33,9 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Property<int?>("AssignedToUserId")
                         .HasColumnType("int");
 
+                    b.Property<int>("BoardColumnId")
+                        .HasColumnType("int");
+
                     b.Property<int>("CreatedByUserId")
                         .HasColumnType("int");
 
@@ -55,11 +58,78 @@ namespace TaskFlow_Project_Managment_System.Migrations
 
                     b.HasIndex("AssignedToUserId");
 
+                    b.HasIndex("BoardColumnId");
+
                     b.HasIndex("CreatedByUserId");
 
                     b.HasIndex("ProjectId");
 
                     b.ToTable("Tasks", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Board", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId");
+
+                    b.ToTable("Boards", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.BoardColumn", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BoardId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId", "Order");
+
+                    b.ToTable("BoardColumns", (string)null);
                 });
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.ProjectPermissionSettings", b =>
@@ -181,10 +251,16 @@ namespace TaskFlow_Project_Managment_System.Migrations
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.AllTask", b =>
                 {
-                    b.HasOne("TaskFlow_Project_Managment_System.Models.User", "AssignedByUser")
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.User", "AssignedToUser")
                         .WithMany("AssignedTasks")
                         .HasForeignKey("AssignedToUserId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Entities.BoardColumn", "BoardColumn")
+                        .WithMany("Tasks")
+                        .HasForeignKey("BoardColumnId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.HasOne("TaskFlow_Project_Managment_System.Models.User", "CreatedByUser")
                         .WithMany("CreatedTasks")
@@ -198,11 +274,35 @@ namespace TaskFlow_Project_Managment_System.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("AssignedByUser");
+                    b.Navigation("AssignedToUser");
+
+                    b.Navigation("BoardColumn");
 
                     b.Navigation("CreatedByUser");
 
                     b.Navigation("projects");
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Board", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Project", "Project")
+                        .WithMany("Boards")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.BoardColumn", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Entities.Board", "Board")
+                        .WithMany("Columns")
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
                 });
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.ProjectPermissionSettings", b =>
@@ -256,8 +356,20 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("Owner");
                 });
 
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Board", b =>
+                {
+                    b.Navigation("Columns");
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.BoardColumn", b =>
+                {
+                    b.Navigation("Tasks");
+                });
+
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Project", b =>
                 {
+                    b.Navigation("Boards");
+
                     b.Navigation("PermissionSettings");
 
                     b.Navigation("ProjectTasks");

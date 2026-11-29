@@ -9,7 +9,7 @@ namespace TaskFlow_Project_Managment_System.Context
         public WorkFlowContext(DbContextOptions<WorkFlowContext> options) : base(options) { }
 
 
-        public DbSet<User> Users { get; set; }
+        public DbSet<User> Users { get; set; } 
 
         public DbSet<WorkSpace> WorkSpaces { get; set; }
 
@@ -18,6 +18,11 @@ namespace TaskFlow_Project_Managment_System.Context
         public DbSet<AllTask> Tasks { get; set; }
 
         public DbSet<ProjectPermissionSettings> ProjectPermissionSettings { get; set; }
+
+        public DbSet<Board> Boards { get; set; }
+
+        public DbSet<BoardColumn> BoardColumns { get; set; }
+
 
 
         // Nour-Zoubaa Connection string
@@ -131,13 +136,57 @@ namespace TaskFlow_Project_Managment_System.Context
                 .OnDelete(DeleteBehavior.Restrict);
                 //Assign
 
-                e.HasOne(t => t.AssignedByUser)
+                e.HasOne(t => t.AssignedToUser)
                .WithMany(t => t.AssignedTasks)
                .HasForeignKey(t => t.AssignedToUserId)
                .IsRequired(false)
                .OnDelete(DeleteBehavior.Restrict);
+
+                e.HasOne(t => t.BoardColumn)
+                .WithMany(c => c.Tasks)
+                .HasForeignKey(t => t.BoardColumnId)
+                .IsRequired()
+                .OnDelete(DeleteBehavior.Restrict);
             });
-           
+
+            modelBuilder.Entity<Board>(e =>
+            {
+                e.ToTable("Boards");
+
+                e.HasKey(b => b.Id);
+
+                e.Property(b => b.Title)
+                    .IsRequired()
+                    .HasMaxLength(150);
+
+                e.Property(b => b.Description)
+                    .HasMaxLength(500);
+
+                e.HasOne(b => b.Project)
+                    .WithMany(p => p.Boards)
+                    .HasForeignKey(b => b.ProjectId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<BoardColumn>(e =>
+            {
+                e.ToTable("BoardColumns");
+
+                e.HasKey(c => c.Id);
+
+                e.Property(c => c.Title)
+                    .IsRequired()
+                    .HasMaxLength(100);
+
+                e.HasOne(c => c.Board)
+                    .WithMany(b => b.Columns)
+                    .HasForeignKey(c => c.BoardId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                e.HasIndex(c => new { c.BoardId, c.Order });
+            });
 
 
         }

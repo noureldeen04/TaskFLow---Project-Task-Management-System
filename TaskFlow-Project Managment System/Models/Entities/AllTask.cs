@@ -15,7 +15,7 @@
 
         public int? AssignedToUserId { get; set; }//FK From User
 
-        public User AssignedByUser { get; set; } = null!;//user nav
+        public User AssignedToUser { get; set; } = null!;//user nav
 
        
 
@@ -24,5 +24,10 @@
         public DateTime? DueDate { get; set; } // Optional: not every task has a deadline.
 
 
+
+
+        public int BoardColumnId { get; set; }
+
+        public BoardColumn BoardColumn { get; set; }
     }
 }
