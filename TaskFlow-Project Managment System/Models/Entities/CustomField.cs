@@ -9,7 +9,7 @@ namespace TaskFlow_Project_Managment_System.Models.Entities
 
         public string Name { get; set; } = string.Empty;
 
-        public CustomFieldEnum DataType { get; set; }
+        public CustomFieldType DataType { get; set; }
 
         public bool IsRequired { get; set; }
 

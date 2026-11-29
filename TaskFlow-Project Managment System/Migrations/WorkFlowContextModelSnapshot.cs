@@ -30,9 +30,6 @@ namespace TaskFlow_Project_Managment_System.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<int?>("AssignedToUserId")
-                        .HasColumnType("int");
-
                     b.Property<int>("BoardColumnId")
                         .HasColumnType("int");
 
@@ -46,6 +43,13 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Property<DateTime?>("DueDate")
                         .HasColumnType("datetime2");
 
+                    b.Property<decimal?>("EstimatedTime")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("decimal(8,2)");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("int");
+
                     b.Property<int>("ProjectId")
                         .HasColumnType("int");
 
@@ -55,8 +59,6 @@ namespace TaskFlow_Project_Managment_System.Migrations
                         .HasColumnType("nvarchar(200)");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("AssignedToUserId");
 
                     b.HasIndex("BoardColumnId");
 
@@ -111,6 +113,9 @@ namespace TaskFlow_Project_Managment_System.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("BoardId")
                         .HasColumnType("int");
 
@@ -120,6 +125,9 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Property<int>("Order")
                         .HasColumnType("int");
 
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -127,9 +135,103 @@ namespace TaskFlow_Project_Managment_System.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("BoardId", "Order");
+                    b.HasIndex("BoardId", "Order")
+                        .IsUnique();
 
                     b.ToTable("BoardColumns", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Comments", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("TaskId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaskId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("Comments", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.CustomField", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("DataType")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsRequired")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("CustomFields", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Label", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("nvarchar(7)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("Labels", (string)null);
                 });
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.ProjectPermissionSettings", b =>
@@ -149,6 +251,99 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.HasKey("ProjectId");
 
                     b.ToTable("ProjectPermissionSettings", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.SubTask", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsCompleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TaskId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaskId", "Position");
+
+                    b.ToTable("Subtasks", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.TaskAssignee", b =>
+                {
+                    b.Property<int>("TaskId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("AssignedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("TaskId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("TaskAssignees", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.TaskCustomFieldValue", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CustomFieldId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("TaskId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Value")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CustomFieldId");
+
+                    b.HasIndex("TaskId", "CustomFieldId")
+                        .IsUnique();
+
+                    b.ToTable("TaskCustomFieldValues", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.TaskLabel", b =>
+                {
+                    b.Property<int>("TaskId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LabelId")
+                        .HasColumnType("int");
+
+                    b.HasKey("TaskId", "LabelId");
+
+                    b.HasIndex("LabelId");
+
+                    b.ToTable("TaskLabels", (string)null);
                 });
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Project", b =>
@@ -212,7 +407,8 @@ namespace TaskFlow_Project_Managment_System.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Email");
+                    b.HasIndex("Email")
+                        .IsUnique();
 
                     b.HasIndex("WorkspaceId");
 
@@ -251,11 +447,6 @@ namespace TaskFlow_Project_Managment_System.Migrations
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.AllTask", b =>
                 {
-                    b.HasOne("TaskFlow_Project_Managment_System.Models.User", "AssignedToUser")
-                        .WithMany("AssignedTasks")
-                        .HasForeignKey("AssignedToUserId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.HasOne("TaskFlow_Project_Managment_System.Models.Entities.BoardColumn", "BoardColumn")
                         .WithMany("Tasks")
                         .HasForeignKey("BoardColumnId")
@@ -273,8 +464,6 @@ namespace TaskFlow_Project_Managment_System.Migrations
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.Navigation("AssignedToUser");
 
                     b.Navigation("BoardColumn");
 
@@ -305,6 +494,47 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("Board");
                 });
 
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Comments", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Entities.AllTask", "Task")
+                        .WithMany("comments")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.User", "User")
+                        .WithMany("comments")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Task");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.CustomField", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Project", "Project")
+                        .WithMany("CustomFields")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Label", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Project", "Project")
+                        .WithMany("Labels")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.ProjectPermissionSettings", b =>
                 {
                     b.HasOne("TaskFlow_Project_Managment_System.Models.Project", "Project")
@@ -314,6 +544,74 @@ namespace TaskFlow_Project_Managment_System.Migrations
                         .IsRequired();
 
                     b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.SubTask", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Entities.AllTask", "Task")
+                        .WithMany("subtasks")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Task");
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.TaskAssignee", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Entities.AllTask", "Task")
+                        .WithMany("TaskAssignees")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.User", "User")
+                        .WithMany("TaskAssignments")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Task");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.TaskCustomFieldValue", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Entities.CustomField", "CustomField")
+                        .WithMany("TaskCustomFieldValues")
+                        .HasForeignKey("CustomFieldId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Entities.AllTask", "Task")
+                        .WithMany("customFieldValues")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CustomField");
+
+                    b.Navigation("Task");
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.TaskLabel", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Entities.Label", "labels")
+                        .WithMany("TaskLabels")
+                        .HasForeignKey("LabelId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Entities.AllTask", "tasks")
+                        .WithMany("TaskLabels")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("labels");
+
+                    b.Navigation("tasks");
                 });
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Project", b =>
@@ -356,6 +654,19 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("Owner");
                 });
 
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.AllTask", b =>
+                {
+                    b.Navigation("TaskAssignees");
+
+                    b.Navigation("TaskLabels");
+
+                    b.Navigation("comments");
+
+                    b.Navigation("customFieldValues");
+
+                    b.Navigation("subtasks");
+                });
+
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Board", b =>
                 {
                     b.Navigation("Columns");
@@ -366,9 +677,23 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("Tasks");
                 });
 
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.CustomField", b =>
+                {
+                    b.Navigation("TaskCustomFieldValues");
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Label", b =>
+                {
+                    b.Navigation("TaskLabels");
+                });
+
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Project", b =>
                 {
                     b.Navigation("Boards");
+
+                    b.Navigation("CustomFields");
+
+                    b.Navigation("Labels");
 
                     b.Navigation("PermissionSettings");
 
@@ -377,13 +702,15 @@ namespace TaskFlow_Project_Managment_System.Migrations
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.User", b =>
                 {
-                    b.Navigation("AssignedTasks");
-
                     b.Navigation("CreatedProjects");
 
                     b.Navigation("CreatedTasks");
 
                     b.Navigation("OwnedWorkspaces");
+
+                    b.Navigation("TaskAssignments");
+
+                    b.Navigation("comments");
                 });
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.WorkSpace", b =>
