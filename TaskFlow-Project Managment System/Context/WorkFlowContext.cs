@@ -6,10 +6,7 @@ namespace TaskFlow_Project_Managment_System.Context
 {
     public class WorkFlowContext : DbContext
     {
-        public WorkFlowContext(DbContextOptions<WorkFlowContext> options)
-            : base(options)
-        {
-        }
+        
 
         public DbSet<User> Users { get; set; }
         public DbSet<WorkSpace> WorkSpaces { get; set; }
@@ -19,6 +16,20 @@ namespace TaskFlow_Project_Managment_System.Context
         public DbSet<Project> Projects { get; set; }
         public DbSet<AllTask> Tasks { get; set; }
         public DbSet<ProjectPermissionSettings> ProjectPermissionSettings { get; set; }
+
+
+        public WorkFlowContext(DbContextOptions<WorkFlowContext> options)
+            : base(options)
+        {
+        }
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+        {
+            if (!optionsBuilder.IsConfigured)
+            {
+                optionsBuilder.UseSqlServer(
+                    "Server=.;Database=TaskFlow_Local;Trusted_Connection=True;TrustServerCertificate=True;");
+            }
+        }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
