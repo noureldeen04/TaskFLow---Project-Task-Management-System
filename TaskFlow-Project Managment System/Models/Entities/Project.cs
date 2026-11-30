@@ -26,5 +26,10 @@ namespace TaskFlow_Project_Managment_System.Models
 
         public ProjectPermissionSettings? PermissionSettings { get; set; }
 
+        public ICollection<Board> Boards { get; set; } = new List<Board>();
+
+        public ICollection<Label> Labels { get; set; }  = new List<Label>();
+        public ICollection<CustomField> CustomFields { get; set; } = new List<CustomField>();
+
     }
 }
