@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Models.Entities;
+using TaskFlow_Project_Managment_System.Models.Enums;
 
 namespace TaskFlow_Project_Managment_System.Context
 {
@@ -36,6 +37,8 @@ namespace TaskFlow_Project_Managment_System.Context
         public DbSet<TaskCustomFieldValue> TaskCustomFieldValues { get; set; }
 
         public DbSet<Comments> Comments { get; set; }
+        public DbSet<Team> Teams { get; set; }
+        public DbSet<TeamMember> TeamMembers { get; set; }
 
         // Nour-Zoubaa Connection string
         // "Data Source=ZOUBAA\\SQLEXPRESS;Initial Catalog=TaskFlowFP;Integrated Security=True;Connect Timeout=30;Encrypt=True;Trust Server Certificate=True;Application Intent=ReadWrite;Multi Subnet Failover=False;Command Timeout=30"
@@ -255,7 +258,7 @@ namespace TaskFlow_Project_Managment_System.Context
                 e.Property(l => l.Color)
                     .IsRequired()
                     .HasMaxLength(7);
-                
+
                 // Project 1:M Label
                 e.HasOne(l => l.Project)
                     .WithMany(p => p.Labels)
@@ -268,7 +271,7 @@ namespace TaskFlow_Project_Managment_System.Context
                     .IsUnique();
             });
 
-            
+
 
 
             modelBuilder.Entity<TaskLabel>(e =>
@@ -375,6 +378,61 @@ namespace TaskFlow_Project_Managment_System.Context
 
             });
 
+            modelBuilder.Entity<Team>(e =>
+            {
+                e.ToTable("Teams");
+
+                e.HasKey(t => t.Id);
+
+                e.Property(t => t.Name)
+                    .IsRequired()
+                    .HasMaxLength(100);
+
+                e.Property(t => t.Description)
+                    .HasMaxLength(500);
+
+                e.Property(t => t.CreatedAt)
+                    .IsRequired();
+
+                // Workspace 1:M Teams
+                e.HasOne(t => t.Workspace)
+                    .WithMany(w => w.Teams)
+                    .HasForeignKey(t => t.WorkspaceId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                // Prevent duplicate team names inside the same workspace
+                e.HasIndex(t => new { t.WorkspaceId, t.Name })
+                    .IsUnique();
+            });
+            modelBuilder.Entity<TeamMember>(e =>
+            {
+                e.ToTable("TeamMembers");
+
+                // Composite Primary Key
+                e.HasKey(tm => new { tm.TeamId, tm.UserId });
+
+                e.Property(tm => tm.Role)
+                    .HasConversion<int>()
+                    .IsRequired();
+
+                e.Property(tm => tm.JoinedAt)
+                    .IsRequired();
+
+                // Team 1:M TeamMembers
+                e.HasOne(tm => tm.Team)
+                    .WithMany(t => t.TeamMembers)
+                    .HasForeignKey(tm => tm.TeamId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                // User 1:M TeamMembers
+                e.HasOne(tm => tm.User)
+                    .WithMany(u => u.TeamMemberships)
+                    .HasForeignKey(tm => tm.UserId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
 
         }
 

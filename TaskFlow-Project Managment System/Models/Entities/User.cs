@@ -19,7 +19,7 @@ namespace TaskFlow_Project_Managment_System.Models
         public ICollection<AllTask> CreatedTasks { get; set; } = new List<AllTask>();        // "creates"
         public ICollection<TaskAssignee> TaskAssignments { get; set; } = new List<TaskAssignee>();       // "assigned_to"
         public ICollection<Comments> comments { get; set; } = new List<Comments>();
-
+        public ICollection<TeamMember> TeamMemberships { get; set; } = new List<TeamMember>();
 
 
 
