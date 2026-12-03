@@ -76,6 +76,11 @@ namespace TaskFlow_Project_Managment_System.Context
                     .HasForeignKey(u => u.WorkspaceId)
                     .IsRequired(false)
                     .OnDelete(DeleteBehavior.Restrict);
+                //For AUTH
+                e.Property(u => u.WorkspaceRole)
+                .HasConversion<int>()
+                .IsRequired()
+                .HasDefaultValue(WorkspaceRole.Member);
             });
 
             modelBuilder.Entity<WorkSpace>(e =>
@@ -460,10 +465,6 @@ namespace TaskFlow_Project_Managment_System.Context
 
                 // Composite Primary Key
                 e.HasKey(tm => new { tm.TeamId, tm.UserId });
-
-                e.Property(tm => tm.Role)
-                    .HasConversion<int>()
-                    .IsRequired();
 
                 e.Property(tm => tm.JoinedAt)
                     .IsRequired();
