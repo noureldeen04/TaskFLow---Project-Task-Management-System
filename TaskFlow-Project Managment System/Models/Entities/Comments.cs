@@ -22,5 +22,15 @@
 
         public User User { get; set; } = null!;
 
+
+        public ICollection<CommentReply> Replies { get; set; }= new List<CommentReply>();
+
+        //Self referencing relationship for replies
+        /* public int? ParentCommentId { get; set; }
+
+         public Comments? ParentComment { get; set; }
+
+         public ICollection<Comments> Replies { get; set; }= new List<Comments>();*/
+
     }
 }

@@ -10,7 +10,7 @@ namespace TaskFlow_Project_Managment_System.Models
         public string Email { get; set; } = string.Empty;
 
         public int? WorkspaceId { get; set; }
-        public WorkSpace workSpaces { get; set; } = null!;
+        public WorkSpace? workSpaces { get; set; }
 
 
 
@@ -22,6 +22,12 @@ namespace TaskFlow_Project_Managment_System.Models
         public ICollection<TeamMember> TeamMemberships { get; set; } = new List<TeamMember>();
 
 
+
+        public ICollection<Attachment> UploadedAttachments { get; set; }= new List<Attachment>();
+
+        public ICollection<CommentReply> CommentReplies { get; set; }= new List<CommentReply>();
+
+        public ICollection<ActivityLog> ActivityLogs { get; set; }= new List<ActivityLog>();
 
 
     }

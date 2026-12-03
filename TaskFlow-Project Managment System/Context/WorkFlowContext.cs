@@ -37,8 +37,19 @@ namespace TaskFlow_Project_Managment_System.Context
         public DbSet<TaskCustomFieldValue> TaskCustomFieldValues { get; set; }
 
         public DbSet<Comments> Comments { get; set; }
+
+
         public DbSet<Team> Teams { get; set; }
         public DbSet<TeamMember> TeamMembers { get; set; }
+
+
+
+        public DbSet<ActivityLog> ActivityLogs { get; set; }
+
+        public DbSet<Attachment> Attachments { get; set; }
+
+        public DbSet<CommentReply> CommentReplies { get; set; }
+
 
         // Nour-Zoubaa Connection string
         // "Data Source=ZOUBAA\\SQLEXPRESS;Initial Catalog=TaskFlowFP;Integrated Security=True;Connect Timeout=30;Encrypt=True;Trust Server Certificate=True;Application Intent=ReadWrite;Multi Subnet Failover=False;Command Timeout=30"
@@ -114,6 +125,26 @@ namespace TaskFlow_Project_Managment_System.Context
                     .HasForeignKey<ProjectPermissionSettings>(settings => settings.ProjectId)
                     .OnDelete(DeleteBehavior.Cascade);
 
+
+
+                e.Property(p => p.IsArchived)
+                .IsRequired()
+                .HasDefaultValue(false);
+
+                e.Property(p => p.ArchivedAt)
+                    .IsRequired(false);
+
+                // Optional relationship with the user who archived the project
+                e.HasOne<User>()
+                    .WithMany()
+                    .HasForeignKey(p => p.ArchivedByUserId)
+                    .IsRequired(false)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                    e.HasIndex(p => p.IsArchived);
+
+                    e.HasIndex(p => p.ArchivedByUserId);
+
             });
 
             modelBuilder.Entity<ProjectPermissionSettings>(e =>
@@ -159,6 +190,24 @@ namespace TaskFlow_Project_Managment_System.Context
                 .IsRequired()
                 .OnDelete(DeleteBehavior.Restrict);
                 e.HasIndex(t => t.BoardColumnId);
+
+                e.Property(t => t.IsArchived)
+                    .IsRequired()
+                    .HasDefaultValue(false);
+
+                e.Property(t => t.ArchivedAt)
+                    .IsRequired(false);
+
+                // Optional relationship with the user who archived the task
+                e.HasOne<User>()
+                    .WithMany()
+                    .HasForeignKey(t => t.ArchivedByUserId)
+                    .IsRequired(false)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                e.HasIndex(t => t.IsArchived);
+
+                e.HasIndex(t => t.ArchivedByUserId);
             });
 
             modelBuilder.Entity<Board>(e =>
@@ -433,6 +482,147 @@ namespace TaskFlow_Project_Managment_System.Context
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Restrict);
             });
+
+            modelBuilder.Entity<ActivityLog>(e =>
+            {
+                e.ToTable("ActivityLogs");
+
+                e.HasKey(a => a.Id);
+
+                e.Property(a => a.ActorType)
+                    .HasConversion<int>()
+                    .IsRequired();
+
+                e.Property(a => a.EntityType)
+                    .HasConversion<int>()
+                    .IsRequired();
+
+                e.Property(a => a.ActionType)
+                    .HasConversion<int>()
+                    .IsRequired();
+
+                e.Property(a => a.ActorName)
+                    .HasMaxLength(100);
+
+                e.Property(a => a.Description)
+                    .IsRequired()
+                    .HasMaxLength(1000);
+
+                e.Property(a => a.OldValues);
+
+                e.Property(a => a.NewValues);
+
+                e.Property(a => a.CreatedAt)
+                    .IsRequired();
+
+                // Workspace 1:M ActivityLogs (optional)
+                e.HasOne(a => a.Workspace)
+                    .WithMany(w => w.ActivityLogs)
+                    .HasForeignKey(a => a.WorkspaceId)
+                    .IsRequired(false)
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                // User 1:M ActivityLogs (optional actor)
+                e.HasOne(a => a.User)
+                    .WithMany(u => u.ActivityLogs)
+                    .HasForeignKey(a => a.UserId)
+                    .IsRequired(false)
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                // Activity history indexes
+                e.HasIndex(a => new { a.WorkspaceId, a.CreatedAt });
+
+                e.HasIndex(a => new { a.UserId, a.CreatedAt });
+
+                e.HasIndex(a => new { a.EntityType, a.EntityId });
+
+                e.HasIndex(a => new { a.ActionType, a.CreatedAt });
+            });
+
+
+            modelBuilder.Entity<Attachment>(e =>
+            {
+
+                e.ToTable("Attachments");
+
+                e.HasKey(a => a.Id);
+
+                e.Property(a => a.FileName)
+                    .IsRequired()
+                    .HasMaxLength(255);
+
+                e.Property(a => a.StoredFileName)
+                    .IsRequired()
+                    .HasMaxLength(255);
+
+                e.Property(a => a.StorageKey)
+                    .IsRequired()
+                    .HasMaxLength(1000);
+
+                e.Property(a => a.ContentType)
+                    .IsRequired()
+                    .HasMaxLength(150);
+
+                e.Property(a => a.FileSize)
+                    .IsRequired();
+
+                e.Property(a => a.UploadedAt)
+                    .IsRequired();
+
+                // Task 1:M Attachments
+                e.HasOne(a => a.Task)
+                    .WithMany(t => t.Attachments)
+                    .HasForeignKey(a => a.TaskId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                // User 1:M UploadedAttachments
+                e.HasOne(a => a.UploadedByUser)
+                    .WithMany(u => u.UploadedAttachments)
+                    .HasForeignKey(a => a.UploadedByUserId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                e.HasIndex(a => a.TaskId);
+
+                e.HasIndex(a => a.UploadedByUserId);
+
+                e.HasIndex(a => a.StoredFileName)
+                    .IsUnique();
+            });
+
+            modelBuilder.Entity<CommentReply>(e =>
+            {
+                e.ToTable("CommentReplies");
+
+                e.HasKey(r => r.Id);
+
+                e.Property(r => r.Content)
+                    .IsRequired()
+                    .HasMaxLength(4000);
+
+                e.Property(r => r.CreatedAt)
+                    .IsRequired();
+
+                // Comment 1:M Replies
+                e.HasOne(r => r.Comment)
+                    .WithMany(c => c.Replies)
+                    .HasForeignKey(r => r.CommentId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                // User 1:M CommentReplies
+                e.HasOne(r => r.User)
+                    .WithMany(u => u.CommentReplies)
+                    .HasForeignKey(r => r.UserId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                e.HasIndex(r => r.CommentId);
+
+                e.HasIndex(r => r.UserId);
+            });
+
 
         }
 
