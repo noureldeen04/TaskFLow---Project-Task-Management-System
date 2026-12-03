@@ -551,9 +551,6 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Property<DateTime>("JoinedAt")
                         .HasColumnType("datetime2");
 
-                    b.Property<int>("Role")
-                        .HasColumnType("int");
-
                     b.HasKey("TeamId", "UserId");
 
                     b.HasIndex("UserId");
@@ -634,6 +631,11 @@ namespace TaskFlow_Project_Managment_System.Migrations
 
                     b.Property<int?>("WorkspaceId")
                         .HasColumnType("int");
+
+                    b.Property<int>("WorkspaceRole")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
 
                     b.HasKey("Id");
 

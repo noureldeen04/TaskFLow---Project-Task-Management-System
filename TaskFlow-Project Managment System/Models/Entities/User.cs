@@ -1,4 +1,5 @@
 ﻿using TaskFlow_Project_Managment_System.Models.Entities;
+using TaskFlow_Project_Managment_System.Models.Enums;
 
 namespace TaskFlow_Project_Managment_System.Models
 {
@@ -21,7 +22,7 @@ namespace TaskFlow_Project_Managment_System.Models
         public ICollection<Comments> comments { get; set; } = new List<Comments>();
         public ICollection<TeamMember> TeamMemberships { get; set; } = new List<TeamMember>();
 
-
+        public WorkspaceRole WorkspaceRole { get; set; }= WorkspaceRole.Member;
 
         public ICollection<Attachment> UploadedAttachments { get; set; }= new List<Attachment>();
 

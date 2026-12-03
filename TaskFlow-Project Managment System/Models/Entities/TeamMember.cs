@@ -1,5 +1,4 @@
-﻿using TaskFlow_Project_Managment_System.Models.Enums;
-
+﻿
 namespace TaskFlow_Project_Managment_System.Models.Entities
 {
     public class TeamMember
@@ -13,7 +12,7 @@ namespace TaskFlow_Project_Managment_System.Models.Entities
 
 
 
-        public TeamRole? Role { get; set; } = TeamRole.Member;
+      
 
         public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
     }
