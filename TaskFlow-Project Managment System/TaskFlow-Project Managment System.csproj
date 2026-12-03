@@ -8,7 +8,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Folder Include="ModelView\" />
+    <Compile Remove="ModelView\**" />
+    <Content Remove="ModelView\**" />
+    <EmbeddedResource Remove="ModelView\**" />
+    <None Remove="ModelView\**" />
   </ItemGroup>
 
   <ItemGroup>

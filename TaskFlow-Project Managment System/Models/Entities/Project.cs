@@ -31,5 +31,12 @@ namespace TaskFlow_Project_Managment_System.Models
         public ICollection<Label> Labels { get; set; }  = new List<Label>();
         public ICollection<CustomField> CustomFields { get; set; } = new List<CustomField>();
 
+
+        //Archive
+        public bool IsArchived { get; set; } = false;
+
+        public DateTime? ArchivedAt { get; set; }
+
+        public int? ArchivedByUserId { get; set; }
     }
 }
