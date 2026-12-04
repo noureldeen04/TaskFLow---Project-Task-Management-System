@@ -1,0 +1,127 @@
+using Microsoft.AspNetCore.Mvc;
+using TaskFlow_Project_Managment_System.Models.ViewModels;
+using TaskFlow_Project_Managment_System.Services;
+
+namespace TaskFlow_Project_Managment_System.Controllers;
+
+public class TaskController(TaskBL taskBL) : Controller
+{
+    [HttpGet]
+    public async Task<IActionResult> Create(int? projectId)
+    {
+        var model = new TaskFormViewModel { ProjectId = projectId ?? 0 };
+        await taskBL.PopulateChoicesAsync(model);
+        return View("Form", model);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create(TaskFormViewModel model)
+    {
+        if (!ModelState.IsValid)
+        {
+            await taskBL.PopulateChoicesAsync(model);
+            return View("Form", model);
+        }
+
+        var errors = await taskBL.SaveAsync(model, isEdit: false);
+        if (errors.Count > 0)
+        {
+            AddServiceErrors(errors);
+            await taskBL.PopulateChoicesAsync(model);
+            return View("Form", model);
+        }
+        return RedirectToAction(nameof(Details), new { id = model.Id });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Edit(int id)
+    {
+        var model = await taskBL.GetEditModelAsync(id);
+        return model is null ? NotFound() : View("Form", model);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Edit(int id, TaskFormViewModel model)
+    {
+        if (id != model.Id) return BadRequest();
+        if (!ModelState.IsValid)
+        {
+            await taskBL.PopulateChoicesAsync(model);
+            return View("Form", model);
+        }
+
+        var errors = await taskBL.SaveAsync(model, isEdit: true);
+        if (errors.Count > 0)
+        {
+            AddServiceErrors(errors);
+            await taskBL.PopulateChoicesAsync(model);
+            return View("Form", model);
+        }
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Details(int id)
+    {
+        var page = await taskBL.GetDetailsPageAsync(id);
+        if (page.Task is null) return NotFound();
+        ViewBag.Projects = page.Projects;
+        ViewBag.DestinationColumns = page.DestinationColumns;
+        return View(page.Task);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Delete(int id)
+    {
+        await taskBL.DeleteAsync(id);
+        return RedirectToAction("Index", "Tasks");
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> MoveProject(int id, int projectId, int columnId)
+    {
+        var result = await taskBL.MoveToProjectAsync(id, projectId, columnId);
+        if (!result.Success) return BadRequest(result.Error);
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> CopyTask(int id, int projectId, int columnId)
+    {
+        var newTaskId = await taskBL.CopyToProjectAsync(id, projectId, columnId);
+        return newTaskId is null ? BadRequest("Could not copy the task to that project.") : RedirectToAction(nameof(Details), new { id = newTaskId });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetCustomField(int taskId, int fieldId, string? value)
+    {
+        if (!await taskBL.SetCustomFieldAsync(taskId, fieldId, value)) return BadRequest();
+        return RedirectToAction(nameof(Details), new { id = taskId });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddSubtask(int taskId, string title)
+    {
+        if (!await taskBL.AddSubtaskAsync(taskId, title)) return NotFound();
+        return RedirectToAction(nameof(Details), new { id = taskId });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ToggleSubtask(int id)
+    {
+        var taskId = await taskBL.ToggleSubtaskAsync(id);
+        return taskId is null ? NotFound() : RedirectToAction(nameof(Details), new { id = taskId });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddComment(int taskId, string content, int userId)
+    {
+        if (!await taskBL.AddCommentAsync(taskId, content, userId)) return BadRequest();
+        return RedirectToAction(nameof(Details), new { id = taskId });
+    }
+
+    private void AddServiceErrors(IEnumerable<string> errors)
+    {
+        foreach (var error in errors) ModelState.AddModelError(string.Empty, error);
+    }
+}
