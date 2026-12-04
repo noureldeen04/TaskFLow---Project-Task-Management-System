@@ -98,9 +98,9 @@ public class KanbanController(KanbanBL kanbanBL) : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> MoveTask(int taskId, int columnId)
+    public async Task<IActionResult> MoveTask(int taskId, int columnId, int destinationPosition)
     {
-        return await kanbanBL.MoveTaskAsync(taskId, columnId)
+        return await kanbanBL.MoveTaskAsync(taskId, columnId, destinationPosition)
             ? Ok()
             : BadRequest(new { error = "The destination column is unavailable for this task." });
     }

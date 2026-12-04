@@ -115,6 +115,11 @@ namespace TaskFlow_Project_Managment_System.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
 
+                    b.Property<int>("Position")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("Priority")
                         .HasColumnType("int");
 
@@ -137,6 +142,8 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.HasIndex("IsArchived");
 
                     b.HasIndex("ProjectId");
+
+                    b.HasIndex("BoardColumnId", "Position");
 
                     b.ToTable("Tasks", (string)null);
                 });

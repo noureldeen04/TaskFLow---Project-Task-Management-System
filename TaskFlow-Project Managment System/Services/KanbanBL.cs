@@ -20,7 +20,8 @@ public sealed class KanbanBL(WorkFlowContext db)
         if (project is null || project.IsArchived) return new(projects, null, null);
         foreach (var boardItem in project.Boards)
         foreach (var column in boardItem.Columns)
-            column.Tasks = column.Tasks.Where(task => !task.IsArchived && !boardItem.IsArchived && !column.IsArchived).ToList();
+            column.Tasks = column.Tasks.Where(task => !task.IsArchived && !boardItem.IsArchived && !column.IsArchived)
+                .OrderBy(task => task.Position).ThenBy(task => task.Id).ToList();
         var board = project.Boards.FirstOrDefault(b => !b.IsArchived && b.Id == boardId)
             ?? project.Boards.FirstOrDefault(b => !b.IsArchived);
         return new(projects, project, board);
@@ -108,8 +109,9 @@ public sealed class KanbanBL(WorkFlowContext db)
     public async Task<(int? ProjectId, bool Found, bool HasTasks)> DeleteBoardAsync(int id)
     { var b = await db.Boards.Include(b => b.Project).Include(b => b.Columns).ThenInclude(c => c.Tasks).FirstOrDefaultAsync(b => b.Id == id); if (b is null || b.IsArchived || b.Project.IsArchived) return (null, false, false); if (b.Columns.Any(c => c.Tasks.Count > 0)) return (b.ProjectId, true, true); var projectId = b.ProjectId; db.Boards.Remove(b); await db.SaveChangesAsync(); return (projectId, true, false); }
 
-    public async Task<bool> MoveTaskAsync(int taskId, int columnId)
+    public async Task<bool> MoveTaskAsync(int taskId, int columnId, int destinationPosition)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         var task = await db.Tasks.Include(t => t.projects).Include(t => t.BoardColumn).ThenInclude(c => c.Board)
             .FirstOrDefaultAsync(t => t.Id == taskId);
         var column = await db.BoardColumns.Include(c => c.Board).ThenInclude(b => b.Project)
@@ -117,10 +119,33 @@ public sealed class KanbanBL(WorkFlowContext db)
         if (task is null || task.IsArchived || task.projects.IsArchived || task.BoardColumn.IsArchived ||
             task.BoardColumn.Board.IsArchived || column is null || column.IsArchived || column.Board.IsArchived ||
             column.Board.Project.IsArchived || column.Board.ProjectId != task.ProjectId) return false;
-        task.BoardColumnId = column.Id;
+        var sourceColumnId = task.BoardColumnId;
+        var sourceTasks = await ActiveTasksInColumn(sourceColumnId, task.Id);
+        if (sourceColumnId == column.Id)
+        {
+            sourceTasks.Insert(Math.Clamp(destinationPosition, 0, sourceTasks.Count), task);
+            SetPositions(sourceTasks);
+        }
+        else
+        {
+            SetPositions(sourceTasks);
+            var destinationTasks = await ActiveTasksInColumn(column.Id, task.Id);
+            task.BoardColumnId = column.Id;
+            destinationTasks.Insert(Math.Clamp(destinationPosition, 0, destinationTasks.Count), task);
+            SetPositions(destinationTasks);
+        }
         await db.SaveChangesAsync();
+        await transaction.CommitAsync();
         return true;
     }
+
+    private async Task<List<AllTask>> ActiveTasksInColumn(int columnId, int excludeTaskId) => await db.Tasks
+        .Where(t => t.BoardColumnId == columnId && t.Id != excludeTaskId && !t.IsArchived &&
+            !t.projects.IsArchived && !t.BoardColumn.IsArchived && !t.BoardColumn.Board.IsArchived)
+        .OrderBy(t => t.Position).ThenBy(t => t.Id).ToListAsync();
+
+    private static void SetPositions(IReadOnlyList<AllTask> tasks)
+    { for (var index = 0; index < tasks.Count; index++) tasks[index].Position = index; }
 }
 
 public sealed record KanbanPageData(IReadOnlyList<Models.Project> Projects, Models.Project? Project, Board? Board);

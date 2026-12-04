@@ -22,4 +22,15 @@ public class TasksController(TaskBL taskBL) : Controller
         ViewBag.DueBefore = dueBefore;
         return View(data.Tasks);
     }
+
+    [HttpGet]
+    public async Task<IActionResult> Archived()
+    {
+        var data = await taskBL.GetListAsync(null, null, null, null, null, null, null, archived: true);
+        ViewBag.Archived = true;
+        ViewBag.Projects = data.Projects;
+        ViewBag.Users = data.Users;
+        ViewBag.Labels = data.Labels;
+        return View("Index", data.Tasks);
+    }
 }

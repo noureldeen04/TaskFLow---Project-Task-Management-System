@@ -178,8 +178,12 @@ namespace TaskFlow_Project_Managment_System.Context
                 .IsRequired()
                 .OnDelete(DeleteBehavior.Cascade);
                 e.HasIndex(t => t.ProjectId);
+                //position for task in column
+                e.Property(t => t.Position)
+                .IsRequired()
+                .HasDefaultValue(0);
 
-
+                e.HasIndex(t => new { t.BoardColumnId, t.Position });
 
                 //relations with user table 
                 //Creation
