@@ -105,11 +105,20 @@
             <a asp-controller="Tasks"
                asp-action="Index"
                asp-route-workspaceId="@selectedWorkspaceId"
-               class="tf-nav-link @(IsActive("Tasks") ? "active" : "")"
-               aria-current="@(IsActive("Tasks") ? "page" : null)"
+               class="tf-nav-link @(IsActive("Tasks") || IsActive("Task") ? "active" : "")"
+               aria-current="@(IsActive("Tasks") || IsActive("Task") ? "page" : null)"
                title="My tasks">
                 <i class="bi bi-check2-square" aria-hidden="true"></i>
                 <span>My tasks</span>
+            </a>
+
+            <a asp-controller="Kanban"
+               asp-action="Index"
+               class="tf-nav-link @(IsActive("Kanban") ? "active" : "")"
+               aria-current="@(IsActive("Kanban") ? "page" : null)"
+               title="Kanban">
+                <i class="bi bi-kanban" aria-hidden="true"></i>
+                <span>Kanban</span>
             </a>
 
             <a asp-controller="Calendar"

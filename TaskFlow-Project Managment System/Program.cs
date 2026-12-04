@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
+using TaskFlow_Project_Managment_System.Services;
 using TaskFlow_Project_Managment_System.Hubs;
 
 namespace TaskFlow_Project_Managment_System
@@ -14,6 +15,9 @@ namespace TaskFlow_Project_Managment_System
             builder.Services.AddSignalR();
             builder.Services.AddDbContext<WorkFlowContext>();
 
+            builder.Services.AddScoped<ProjectBL>();
+            builder.Services.AddScoped<KanbanBL>();
+            builder.Services.AddScoped<TaskBL>();
             var app = builder.Build();
 
             if (!app.Environment.IsDevelopment())

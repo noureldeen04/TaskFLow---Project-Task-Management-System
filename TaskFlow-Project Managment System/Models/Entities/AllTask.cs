@@ -15,6 +15,7 @@ namespace TaskFlow_Project_Managment_System.Models.Entities
         public int BoardColumnId { get; set; }
         public BoardColumn BoardColumn { get; set; }
 
+        public int Position { get; set; }
 
         public int CreatedByUserId { get; set; }// Fk From User
         public User CreatedByUser { get; set; } = null!;//user nav
@@ -36,6 +37,15 @@ namespace TaskFlow_Project_Managment_System.Models.Entities
         public ICollection<TaskLabel> TaskLabels { get; set; } = new List<TaskLabel>();//just junction configuration
         public ICollection<TaskCustomFieldValue> customFieldValues { get; set; } = new List<TaskCustomFieldValue>();
         public ICollection<Comments> comments { get; set; } = new List<Comments>();
+        public ICollection<Attachment> Attachments { get; set; }= new List<Attachment>();
+
+
+
+        //Archive
+        public bool IsArchived { get; set; } = false;
+        public DateTime? ArchivedAt { get; set; }
+        public int? ArchivedByUserId { get; set; }
+
 
 
 

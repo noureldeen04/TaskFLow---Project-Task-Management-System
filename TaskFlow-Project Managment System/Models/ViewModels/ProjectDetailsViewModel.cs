@@ -11,5 +11,12 @@ namespace TaskFlow_Project_Managment_System.Models.ViewModels
         public DateTime CreatedAt { get; init; }
         public string WorkspaceName { get; init; } = string.Empty;
         public string CreatorName { get; init; } = string.Empty;
+        public bool IsArchived { get; init; }
+        public int BoardCount { get; init; }
+        public int TaskCount { get; init; }
+        public int CompletedTaskCount { get; init; }
+        public int InProgressTaskCount { get; init; }
+        public int PendingTaskCount { get; init; }
+        public int ReviewTaskCount { get; init; }
     }
 }
