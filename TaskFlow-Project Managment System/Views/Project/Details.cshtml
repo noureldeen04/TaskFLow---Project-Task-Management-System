@@ -1,18 +1,29 @@
 @model ProjectDetailsViewModel
 @{
     ViewData["Title"] = Model.Name;
+    var projectNamePreview = Model.Name.Length > 20 ? $"{Model.Name[..20]}..." : Model.Name;
+    var description = string.IsNullOrWhiteSpace(Model.Description) ? "No description provided." : Model.Description!;
+    var descriptionPreview = description.Length > 20 ? $"{description[..20]}..." : description;
 }
 
 @section Styles {
     <link rel="stylesheet" href="~/css/project.css" asp-append-version="true" />
+    <style>
+        .project-delete-modal .modal-content { background: var(--tf-surface); border: 1px solid var(--tf-border); border-radius: var(--tf-radius-lg); color: var(--tf-text); }
+        .project-delete-modal .modal-header, .project-delete-modal .modal-footer { border-color: var(--tf-border); }
+        .project-delete-modal .modal-body { color: var(--tf-text-muted); }
+        .project-delete-modal .modal-body strong { color: var(--tf-text); }
+        .project-page-header > div:first-child { min-width: 0; }
+        .project-page .tf-page-heading, .project-page .tf-page-subtitle, .project-detail-list dd { overflow-wrap: anywhere; }
+    </style>
 }
 
 <div class="project-page">
     <div class="project-page-header">
         <div>
             <p class="project-eyebrow">Project</p>
-            <h1 class="tf-page-heading">@Model.Name</h1>
-            <p class="tf-page-subtitle">@(string.IsNullOrWhiteSpace(Model.Description) ? "No description provided." : Model.Description)</p>
+            <h1 class="tf-page-heading" title="@Model.Name">@projectNamePreview</h1>
+            <p class="tf-page-subtitle" title="@Model.Description">@descriptionPreview</p>
         </div>
         <div class="project-page-header-actions">
             <a asp-controller="Project" asp-action="Settings" asp-route-id="@Model.Id" class="btn tf-btn-primary">
@@ -23,6 +34,8 @@
             </a>
         </div>
     </div>
+    @if (TempData["ProjectSuccess"] is string success) { <div class="alert alert-success" role="status">@success</div> }
+    @if (TempData["ProjectError"] is string error) { <div class="alert alert-danger" role="alert">@error</div> }
             
     <section class="tf-card project-detail-card" aria-labelledby="project-overview-heading">
         <div class="tf-card-header"><h2 class="project-section-heading" id="project-overview-heading">Project overview</h2></div>
@@ -32,7 +45,53 @@
                 <div><dt>Workspace</dt><dd>@Model.WorkspaceName</dd></div>
                 <div><dt>Created by</dt><dd>@Model.CreatorName</dd></div>
                 <div><dt>Created</dt><dd><time datetime="@Model.CreatedAt.ToString("O")">@Model.CreatedAt.ToLocalTime().ToString("MMMM d, yyyy")</time></dd></div>
+                <div><dt>Status</dt><dd>@(Model.IsArchived ? "Archived" : "Active")</dd></div>
             </dl>
         </div>
     </section>
+    <section class="tf-card project-detail-card mt-3" aria-labelledby="project-statistics-heading">
+        <div class="tf-card-header"><h2 class="project-section-heading" id="project-statistics-heading">Project statistics</h2></div>
+        <div class="tf-card-body">
+            <dl class="project-detail-list">
+                <div><dt>Boards</dt><dd>@Model.BoardCount</dd></div>
+                <div><dt>Total tasks</dt><dd>@Model.TaskCount</dd></div>
+                <div><dt>Completed</dt><dd>@Model.CompletedTaskCount</dd></div>
+                <div><dt>In progress</dt><dd>@Model.InProgressTaskCount</dd></div>
+                <div><dt>Pending</dt><dd>@Model.PendingTaskCount</dd></div>
+            </dl>
+        </div>
+    </section>
+    <section class="project-page-header-actions mt-3" aria-label="Project actions">
+        @if (Model.IsArchived)
+        {
+            <form asp-action="Restore" method="post"><input type="hidden" name="id" value="@Model.Id" /><button class="btn tf-btn-primary" type="submit">Restore project</button></form>
+        }
+        else
+        {
+            <form asp-action="Archive" method="post"><input type="hidden" name="id" value="@Model.Id" /><button class="btn tf-btn-outline" type="submit">Archive project</button></form>
+        }
+        <button type="button" class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#deleteProjectModal">Delete project</button>
+    </section>
+
+    <div class="modal fade project-delete-modal" id="deleteProjectModal" tabindex="-1" aria-labelledby="deleteProjectModalTitle" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="deleteProjectModalTitle">Delete project permanently?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-2">You’re about to permanently delete <strong>@Model.Name</strong> and its project data.</p>
+                    <p class="mb-0">This action can’t be undone.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn tf-btn-outline" data-bs-dismiss="modal">Cancel</button>
+                    <form asp-action="Delete" method="post">
+                        <input type="hidden" name="id" value="@Model.Id" />
+                        <button type="submit" class="btn btn-danger">Delete permanently</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
