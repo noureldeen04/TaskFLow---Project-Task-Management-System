@@ -69,11 +69,15 @@ namespace TaskFlow_Project_Managment_System.Services
             {
                 Id = item.Id, Name = item.Name, Description = item.Description, Template = item.Template,
                 CreatedAt = item.CreatedAt, WorkspaceName = item.workSpaces.Name, CreatorName = item.Users.FullName,
-                IsArchived = item.IsArchived, BoardCount = item.Boards.Count,
-                TaskCount = item.ProjectTasks.Count,
-                CompletedTaskCount = item.ProjectTasks.Count(task => task.BoardColumn.Status == TaskState.Done),
-                InProgressTaskCount = item.ProjectTasks.Count(task => task.BoardColumn.Status == TaskState.InProgress),
-                PendingTaskCount = item.ProjectTasks.Count(task => task.BoardColumn.Status == TaskState.ToDo)
+                IsArchived = item.IsArchived,
+                BoardCount = item.Boards.Count(board => !board.IsArchived),
+                TaskCount = item.ProjectTasks.Count(task => !task.IsArchived && !task.BoardColumn.IsArchived && !task.BoardColumn.Board.IsArchived &&
+                    (task.BoardColumn.Status == TaskState.ToDo || task.BoardColumn.Status == TaskState.InProgress ||
+                     task.BoardColumn.Status == TaskState.Review || task.BoardColumn.Status == TaskState.Done)),
+                CompletedTaskCount = item.ProjectTasks.Count(task => !task.IsArchived && !task.BoardColumn.IsArchived && !task.BoardColumn.Board.IsArchived && task.BoardColumn.Status == TaskState.Done),
+                InProgressTaskCount = item.ProjectTasks.Count(task => !task.IsArchived && !task.BoardColumn.IsArchived && !task.BoardColumn.Board.IsArchived && task.BoardColumn.Status == TaskState.InProgress),
+                PendingTaskCount = item.ProjectTasks.Count(task => !task.IsArchived && !task.BoardColumn.IsArchived && !task.BoardColumn.Board.IsArchived && task.BoardColumn.Status == TaskState.ToDo),
+                ReviewTaskCount = item.ProjectTasks.Count(task => !task.IsArchived && !task.BoardColumn.IsArchived && !task.BoardColumn.Board.IsArchived && task.BoardColumn.Status == TaskState.Review)
             }).FirstOrDefaultAsync();
 
         public Task<ProjectSettingsViewModel?> GetSettingsAsync(int id) => _context.Projects.AsNoTracking()
@@ -129,23 +133,47 @@ namespace TaskFlow_Project_Managment_System.Services
 
         public async Task<bool> ArchiveAsync(int id, int? userId)
         {
+            await using var transaction = await _context.Database.BeginTransactionAsync();
             var project = await _context.Projects.FirstOrDefaultAsync(item => item.Id == id);
             if (project is null) return false;
+            if (project.IsArchived) return true;
+            var archivedAt = DateTime.UtcNow;
+            var boards = await _context.Boards.Where(board => board.ProjectId == id).ToListAsync();
+            var boardIds = boards.Select(board => board.Id).ToList();
+            var columns = await _context.BoardColumns.Where(column => boardIds.Contains(column.BoardId)).ToListAsync();
+            var tasks = await _context.Tasks.Where(task => task.ProjectId == id).ToListAsync();
             project.IsArchived = true;
-            project.ArchivedAt = DateTime.UtcNow;
+            project.ArchivedAt = archivedAt;
             project.ArchivedByUserId = userId;
+            foreach (var board in boards.Where(board => !board.IsArchived)) { board.IsArchived = true; board.ArchivedAt = archivedAt; }
+            foreach (var column in columns.Where(column => !column.IsArchived)) { column.IsArchived = true; column.ArchivedAt = archivedAt; }
+            foreach (var task in tasks.Where(task => !task.IsArchived)) { task.IsArchived = true; task.ArchivedAt = archivedAt; task.ArchivedByUserId = userId; }
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
             return true;
         }
 
         public async Task<bool> RestoreAsync(int id)
         {
+            await using var transaction = await _context.Database.BeginTransactionAsync();
             var project = await _context.Projects.FirstOrDefaultAsync(item => item.Id == id);
             if (project is null) return false;
+            var cascadeTimestamp = project.ArchivedAt;
+            if (cascadeTimestamp.HasValue)
+            {
+                var boards = await _context.Boards.Where(board => board.ProjectId == id && board.IsArchived && board.ArchivedAt == cascadeTimestamp).ToListAsync();
+                var allBoardIds = await _context.Boards.Where(board => board.ProjectId == id).Select(board => board.Id).ToListAsync();
+                var columns = await _context.BoardColumns.Where(column => allBoardIds.Contains(column.BoardId) && column.IsArchived && column.ArchivedAt == cascadeTimestamp).ToListAsync();
+                var tasks = await _context.Tasks.Where(task => task.ProjectId == id && task.IsArchived && task.ArchivedAt == cascadeTimestamp).ToListAsync();
+                foreach (var board in boards) { board.IsArchived = false; board.ArchivedAt = null; }
+                foreach (var column in columns) { column.IsArchived = false; column.ArchivedAt = null; }
+                foreach (var task in tasks) { task.IsArchived = false; task.ArchivedAt = null; task.ArchivedByUserId = null; }
+            }
             project.IsArchived = false;
             project.ArchivedAt = null;
             project.ArchivedByUserId = null;
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
             return true;
         }
 

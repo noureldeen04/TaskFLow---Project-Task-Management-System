@@ -15,6 +15,7 @@ namespace TaskFlow_Project_Managment_System.Models.Entities
         public int BoardColumnId { get; set; }
         public BoardColumn BoardColumn { get; set; }
 
+        public int Position { get; set; }
 
         public int CreatedByUserId { get; set; }// Fk From User
         public User CreatedByUser { get; set; } = null!;//user nav
@@ -44,6 +45,9 @@ namespace TaskFlow_Project_Managment_System.Models.Entities
         public bool IsArchived { get; set; } = false;
         public DateTime? ArchivedAt { get; set; }
         public int? ArchivedByUserId { get; set; }
+
+
+
 
     }
 }

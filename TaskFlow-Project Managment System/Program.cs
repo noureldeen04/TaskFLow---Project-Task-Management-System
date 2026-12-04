@@ -13,8 +13,10 @@ namespace TaskFlow_Project_Managment_System
             // Add services to the container.
             builder.Services.AddControllersWithViews();
             builder.Services.AddDbContext<WorkFlowContext>();
-            builder.Services.AddScoped<ProjectBL>();
 
+            builder.Services.AddScoped<ProjectBL>();
+            builder.Services.AddScoped<KanbanBL>();
+            builder.Services.AddScoped<TaskBL>();
             var app = builder.Build();
 
             // Configure the HTTP request pipeline.

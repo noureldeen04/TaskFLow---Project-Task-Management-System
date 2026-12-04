@@ -17,5 +17,6 @@ namespace TaskFlow_Project_Managment_System.Models.ViewModels
         public int CompletedTaskCount { get; init; }
         public int InProgressTaskCount { get; init; }
         public int PendingTaskCount { get; init; }
+        public int ReviewTaskCount { get; init; }
     }
 }
