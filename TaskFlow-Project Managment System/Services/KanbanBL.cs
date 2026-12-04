@@ -21,7 +21,8 @@ public sealed class KanbanBL(WorkFlowContext db)
         foreach (var boardItem in project.Boards)
         foreach (var column in boardItem.Columns)
             column.Tasks = column.Tasks.Where(task => !task.IsArchived && !boardItem.IsArchived && !column.IsArchived).ToList();
-        var board = project.Boards.FirstOrDefault(b => b.Id == boardId) ?? project.Boards.FirstOrDefault(b => !b.IsArchived);
+        var board = project.Boards.FirstOrDefault(b => !b.IsArchived && b.Id == boardId)
+            ?? project.Boards.FirstOrDefault(b => !b.IsArchived);
         return new(projects, project, board);
     }
 
