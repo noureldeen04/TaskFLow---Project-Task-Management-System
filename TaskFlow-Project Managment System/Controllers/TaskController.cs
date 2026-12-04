@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 using TaskFlow_Project_Managment_System.Services;
 
@@ -23,7 +24,7 @@ public class TaskController(TaskBL taskBL) : Controller
             return View("Form", model);
         }
 
-        var errors = await taskBL.SaveAsync(model, isEdit: false);
+        var errors = await taskBL.SaveAsync(model, isEdit: false, CurrentUserId);
         if (errors.Count > 0)
         {
             AddServiceErrors(errors);
@@ -50,7 +51,7 @@ public class TaskController(TaskBL taskBL) : Controller
             return View("Form", model);
         }
 
-        var errors = await taskBL.SaveAsync(model, isEdit: true);
+        var errors = await taskBL.SaveAsync(model, isEdit: true, CurrentUserId);
         if (errors.Count > 0)
         {
             AddServiceErrors(errors);
@@ -73,7 +74,7 @@ public class TaskController(TaskBL taskBL) : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Delete(int id)
     {
-        await taskBL.DeleteAsync(id);
+        if (!await taskBL.DeleteAsync(id)) return NotFound();
         return RedirectToAction("Index", "Tasks");
     }
 
@@ -88,7 +89,7 @@ public class TaskController(TaskBL taskBL) : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> CopyTask(int id, int projectId, int columnId)
     {
-        var newTaskId = await taskBL.CopyToProjectAsync(id, projectId, columnId);
+        var newTaskId = await taskBL.CopyToProjectAsync(id, projectId, columnId, CurrentUserId);
         return newTaskId is null ? BadRequest("Could not copy the task to that project.") : RedirectToAction(nameof(Details), new { id = newTaskId });
     }
 
@@ -102,6 +103,7 @@ public class TaskController(TaskBL taskBL) : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> AddSubtask(int taskId, string title)
     {
+        if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 200) return BadRequest("Checklist item title must contain 1 to 200 characters.");
         if (!await taskBL.AddSubtaskAsync(taskId, title)) return NotFound();
         return RedirectToAction(nameof(Details), new { id = taskId });
     }
@@ -114,14 +116,23 @@ public class TaskController(TaskBL taskBL) : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> AddComment(int taskId, string content, int userId)
+    public async Task<IActionResult> AddComment(int taskId, string content)
     {
-        if (!await taskBL.AddCommentAsync(taskId, content, userId)) return BadRequest();
+        if (!await taskBL.AddCommentAsync(taskId, content, CurrentUserId)) return BadRequest();
         return RedirectToAction(nameof(Details), new { id = taskId });
     }
 
     private void AddServiceErrors(IEnumerable<string> errors)
     {
         foreach (var error in errors) ModelState.AddModelError(string.Empty, error);
+    }
+
+    private int? CurrentUserId
+    {
+        get
+        {
+            var value = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            return int.TryParse(value, out var userId) ? userId : null;
+        }
     }
 }
