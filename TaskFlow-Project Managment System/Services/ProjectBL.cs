@@ -33,11 +33,21 @@ namespace TaskFlow_Project_Managment_System.Services
             .OrderBy(user => user.FullName)
             .Select(user => new SelectListItem($"{user.FullName} ({user.Email})", user.Id.ToString())).ToListAsync();
 
-        public Task<bool> WorkspaceExistsAsync(int id) => _context.WorkSpaces.AnyAsync(workspace => workspace.Id == id);
-        public Task<bool> UserExistsAsync(int id) => _context.Users.AnyAsync(user => user.Id == id);
-
-        public async Task<int> CreateAsync(ProjectCreateViewModel model)
+        public async Task<(int? ProjectId, IReadOnlyDictionary<string, string> Errors)> CreateAsync(ProjectCreateViewModel model)
         {
+            var errors = new Dictionary<string, string>();
+            if (!Enum.IsDefined(model.Template))
+            {
+                errors[nameof(model.Template)] = "Choose one of the available project templates.";
+                return (null, errors);
+            }
+
+            if (!await _context.WorkSpaces.AnyAsync(workspace => workspace.Id == model.WorkspaceId))
+                errors[nameof(model.WorkspaceId)] = "Choose an available workspace.";
+            if (!await _context.Users.AnyAsync(user => user.Id == model.CreatedByUserId))
+                errors[nameof(model.CreatedByUserId)] = "Choose an available project creator.";
+            if (errors.Count > 0) return (null, errors);
+
             var project = new Project
             {
                 Name = model.Name.Trim(),
@@ -50,7 +60,7 @@ namespace TaskFlow_Project_Managment_System.Services
             };
             _context.Projects.Add(project);
             await _context.SaveChangesAsync();
-            return project.Id;
+            return (project.Id, errors);
         }
 
         public Task<ProjectDetailsViewModel?> GetDetailsAsync(int id) => _context.Projects.AsNoTracking()
@@ -71,15 +81,22 @@ namespace TaskFlow_Project_Managment_System.Services
             { Id = item.Id, Name = item.Name, Description = item.Description, WorkspaceId = item.WorkspaceId })
             .FirstOrDefaultAsync();
 
-        public async Task<bool> UpdateSettingsAsync(int id, ProjectSettingsViewModel model)
+        public async Task<(bool Updated, bool NotFound, IReadOnlyDictionary<string, string> Errors)> UpdateSettingsAsync(int id, ProjectSettingsViewModel model)
         {
+            var errors = new Dictionary<string, string>();
+            if (!await _context.WorkSpaces.AnyAsync(workspace => workspace.Id == model.WorkspaceId))
+            {
+                errors[nameof(model.WorkspaceId)] = "Choose an available workspace.";
+                return (false, false, errors);
+            }
+
             var project = await _context.Projects.FirstOrDefaultAsync(item => item.Id == id);
-            if (project is null) return false;
+            if (project is null) return (false, true, errors);
             project.Name = model.Name.Trim();
             project.Description = string.IsNullOrWhiteSpace(model.Description) ? null : model.Description.Trim();
             project.WorkspaceId = model.WorkspaceId;
             await _context.SaveChangesAsync();
-            return true;
+            return (true, false, errors);
         }
 
         public Task<ProjectPermissionsViewModel?> GetPermissionsAsync(int id) => _context.Projects.AsNoTracking()
@@ -90,17 +107,24 @@ namespace TaskFlow_Project_Managment_System.Services
                 EditAccess = project.PermissionSettings == null ? ProjectAccessLevel.ProjectCreatorOnly : project.PermissionSettings.EditAccess
             }).FirstOrDefaultAsync();
 
-        public async Task<bool> SavePermissionsAsync(int id, ProjectPermissionsViewModel model)
+        public async Task<(bool Saved, bool NotFound, IReadOnlyDictionary<string, string> Errors)> SavePermissionsAsync(int id, ProjectPermissionsViewModel model)
         {
+            var errors = new Dictionary<string, string>();
+            if (!Enum.IsDefined(model.ViewAccess))
+                errors[nameof(model.ViewAccess)] = "Choose a supported view access setting.";
+            if (!Enum.IsDefined(model.EditAccess))
+                errors[nameof(model.EditAccess)] = "Choose a supported edit access setting.";
+            if (errors.Count > 0) return (false, false, errors);
+
             var project = await _context.Projects.Include(item => item.PermissionSettings).FirstOrDefaultAsync(item => item.Id == id);
-            if (project is null) return false;
+            if (project is null) return (false, true, errors);
             var settings = project.PermissionSettings ?? new ProjectPermissionSettings { ProjectId = id };
             settings.ViewAccess = model.ViewAccess;
             settings.EditAccess = model.EditAccess;
             settings.UpdatedAt = DateTime.UtcNow;
             if (project.PermissionSettings is null) _context.ProjectPermissionSettings.Add(settings);
             await _context.SaveChangesAsync();
-            return true;
+            return (true, false, errors);
         }
 
         public async Task<bool> ArchiveAsync(int id, int? userId)

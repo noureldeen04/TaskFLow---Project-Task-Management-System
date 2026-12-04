@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using TaskFlow_Project_Managment_System.Models.Enums;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 using TaskFlow_Project_Managment_System.Services;
 
@@ -44,13 +43,15 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(ProjectCreateViewModel model)
         {
-            if (!Enum.IsDefined(model.Template)) ModelState.AddModelError(nameof(model.Template), "Choose one of the available project templates.");
             if (ModelState.IsValid)
             {
                 try
                 {
-                    if (!await _projects.WorkspaceExistsAsync(model.WorkspaceId)) ModelState.AddModelError(nameof(model.WorkspaceId), "Choose an available workspace.");
-                    if (!await _projects.UserExistsAsync(model.CreatedByUserId)) ModelState.AddModelError(nameof(model.CreatedByUserId), "Choose an available project creator.");
+                    var result = await _projects.CreateAsync(model);
+                    if (result.ProjectId is int projectId)
+                        return RedirectToAction(nameof(Details), new { id = projectId });
+                    foreach (var error in result.Errors)
+                        ModelState.AddModelError(error.Key, error.Value);
                 }
                 catch (Exception exception)
                 {
@@ -59,18 +60,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 }
             }
             if (!ModelState.IsValid) { await PopulateChoicesAsync(model); return View(model); }
-            try
-            {
-                var id = await _projects.CreateAsync(model);
-                return RedirectToAction(nameof(Details), new { id });
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(exception, "Unable to create project {ProjectName}.", model.Name);
-                ModelState.AddModelError(string.Empty, "The project could not be saved. Check the database connection and try again.");
-                await PopulateChoicesAsync(model);
-                return View(model);
-            }
+            await PopulateChoicesAsync(model);
+            return View(model);
         }
 
         [HttpGet]
@@ -118,9 +109,11 @@ namespace TaskFlow_Project_Managment_System.Controllers
             {
                 try
                 {
-                    if (!await _projects.WorkspaceExistsAsync(model.WorkspaceId)) ModelState.AddModelError(nameof(model.WorkspaceId), "Choose an available workspace.");
-                    else if (!await _projects.UpdateSettingsAsync(id, model)) return NotFound();
-                    else
+                    var result = await _projects.UpdateSettingsAsync(id, model);
+                    if (result.NotFound) return NotFound();
+                    foreach (var error in result.Errors)
+                        ModelState.AddModelError(error.Key, error.Value);
+                    if (result.Updated)
                     {
                         TempData["ProjectSettingsSuccess"] = "Project settings were saved.";
                         return RedirectToAction(nameof(Settings), new { id });
@@ -154,15 +147,19 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Permissions(int id, ProjectPermissionsViewModel model)
         {
             if (id != model.ProjectId) return BadRequest();
-            if (!Enum.IsDefined(model.ViewAccess)) ModelState.AddModelError(nameof(model.ViewAccess), "Choose a supported view access setting.");
-            if (!Enum.IsDefined(model.EditAccess)) ModelState.AddModelError(nameof(model.EditAccess), "Choose a supported edit access setting.");
             if (ModelState.IsValid)
             {
                 try
                 {
-                    if (!await _projects.SavePermissionsAsync(id, model)) return NotFound();
-                    TempData["ProjectPermissionsSuccess"] = "Permission configuration was saved.";
-                    return RedirectToAction(nameof(Permissions), new { id });
+                    var result = await _projects.SavePermissionsAsync(id, model);
+                    if (result.NotFound) return NotFound();
+                    foreach (var error in result.Errors)
+                        ModelState.AddModelError(error.Key, error.Value);
+                    if (result.Saved)
+                    {
+                        TempData["ProjectPermissionsSuccess"] = "Permission configuration was saved.";
+                        return RedirectToAction(nameof(Permissions), new { id });
+                    }
                 }
                 catch (Exception exception)
                 {
