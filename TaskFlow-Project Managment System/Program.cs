@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
+using TaskFlow_Project_Managment_System.Hubs;
 
 namespace TaskFlow_Project_Managment_System
 {
@@ -10,6 +11,7 @@ namespace TaskFlow_Project_Managment_System
             var builder = WebApplication.CreateBuilder(args);
 
             builder.Services.AddControllersWithViews();
+            builder.Services.AddSignalR();
             builder.Services.AddDbContext<WorkFlowContext>();
 
             var app = builder.Build();
@@ -29,6 +31,7 @@ namespace TaskFlow_Project_Managment_System
                     name: "default",
                     pattern: "{controller=Home}/{action=Index}/{id?}")
                 .WithStaticAssets();
+            app.MapHub<NotificationHub>("/notificationHub");
 
             app.Run();
         }

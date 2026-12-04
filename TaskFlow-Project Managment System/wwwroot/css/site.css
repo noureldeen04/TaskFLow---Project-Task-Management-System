@@ -220,10 +220,29 @@ button, input, select, textarea {
     font-weight: 600;
 }
 
-.tf-topbar-left, .tf-topbar-actions { align-items: center; display: flex; gap: 14px; }
-.tf-breadcrumb { align-items: center; color: var(--tf-text-muted); display: flex; gap: 10px; min-width: 0; }
-.tf-breadcrumb > i { font-size: .7rem; }
-.tf-breadcrumb-current { color: var(--tf-text); font-weight: 600; }
+.tf-topbar-left, .tf-topbar-actions {
+    align-items: center;
+    display: flex;
+    gap: 14px;
+}
+
+.tf-breadcrumb {
+    align-items: center;
+    color: var(--tf-text-muted);
+    display: flex;
+    gap: 10px;
+    min-width: 0;
+}
+
+    .tf-breadcrumb > i {
+        font-size: .7rem;
+    }
+
+.tf-breadcrumb-current {
+    color: var(--tf-text);
+    font-weight: 600;
+}
+
 .tf-navbar-project-link {
     align-items: center;
     border-radius: var(--tf-radius-sm);
@@ -233,7 +252,12 @@ button, input, select, textarea {
     padding: 4px 6px;
     text-decoration: none;
 }
-.tf-navbar-project-link:hover { background: var(--tf-surface-hover); color: var(--tf-text); }
+
+    .tf-navbar-project-link:hover {
+        background: var(--tf-surface-hover);
+        color: var(--tf-text);
+    }
+
 .tf-icon-button {
     align-items: center;
     background: transparent;
@@ -259,11 +283,19 @@ button, input, select, textarea {
         outline-offset: 2px;
     }
 
-.tf-icon-button:hover { background: var(--tf-surface-hover); color: var(--tf-text); }
-.tf-icon-button:focus-visible, .tf-nav-link:focus-visible, .tf-brand-link:focus-visible, .tf-navbar-project-link:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--tf-primary) 35%, transparent);
-    outline-offset: 2px;
-}
+    .tf-icon-button:hover {
+        background: var(--tf-surface-hover);
+        color: var(--tf-text);
+    }
+
+    .tf-icon-button:focus-visible,
+    .tf-nav-link:focus-visible,
+    .tf-brand-link:focus-visible,
+    .tf-navbar-project-link:focus-visible {
+        outline: 3px solid color-mix(in srgb, var(--tf-primary) 35%, transparent);
+        outline-offset: 2px;
+    }
+
 .tf-notification-dot {
     background: var(--tf-danger);
     border: 2px solid var(--tf-surface);
@@ -1235,4 +1267,86 @@ button, input, select, textarea {
     height: 1.75rem;
     min-height: 1.75rem;
     padding: 0;
+}
+
+/* Activity Log */
+.activity-log-page .tf-card {
+    color: var(--tf-text);
+    background-color: var(--tf-surface);
+    border: 1px solid var(--tf-border);
+    border-radius: var(--tf-radius-lg);
+    box-shadow: var(--tf-shadow-sm);
+}
+
+.activity-log-page .form-label {
+    color: var(--tf-text);
+}
+
+.activity-log-page .form-control,
+.activity-log-page .form-select {
+    color: var(--tf-text);
+    background-color: var(--tf-surface);
+    border-color: var(--tf-border);
+}
+
+    .activity-log-page .form-control::placeholder {
+        color: var(--tf-text-muted);
+    }
+
+.activity-log-page .table {
+    --bs-table-color: var(--tf-text);
+    --bs-table-bg: var(--tf-surface);
+    --bs-table-border-color: var(--tf-border);
+    --bs-table-striped-bg: var(--tf-surface-subtle);
+    --bs-table-striped-color: var(--tf-text);
+    --bs-table-hover-bg: var(--tf-surface-hover);
+    --bs-table-hover-color: var(--tf-text);
+    color: var(--tf-text);
+    border-color: var(--tf-border);
+}
+
+    .activity-log-page .table > :not(caption) > * > * {
+        color: var(--tf-text);
+        background-color: var(--tf-surface);
+        border-bottom-color: var(--tf-border);
+        box-shadow: none;
+    }
+
+    .activity-log-page .table thead th {
+        background-color: var(--tf-surface-subtle);
+        color: var(--tf-text);
+        font-weight: 600;
+    }
+
+.activity-log-page .tf-muted {
+    color: var(--tf-text-muted) !important;
+}
+
+:root[data-theme="dark"] .activity-log-page input[type="date"] {
+    color-scheme: dark;
+}
+.workspace-card__header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--tf-space-3);
+}
+
+    .workspace-card__header h2 {
+        min-width: 0;
+    }
+
+.tf-notification-bell {
+    position: relative;
+}
+
+.tf-notification-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--tf-page, #fff);
+    border-radius: 50%;
+    background-color: #e53935;
 }

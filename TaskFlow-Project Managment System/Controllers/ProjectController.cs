@@ -20,11 +20,39 @@ namespace TaskFlow_Project_Managment_System.Controllers
             _logger = logger;
         }
 
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(int? workspaceId)
         {
             try
             {
-                var projects = await _context.Projects.AsNoTracking()
+                if (!workspaceId.HasValue &&
+                    Request.Cookies.TryGetValue(
+                        "SelectedWorkspaceId",
+                        out var savedWorkspaceId) &&
+                    int.TryParse(savedWorkspaceId, out var cookieWorkspaceId))
+                {
+                    workspaceId = cookieWorkspaceId;
+                }
+
+                if (workspaceId.HasValue)
+                {
+                    var workspaceExists = await _context.WorkSpaces.AnyAsync(workspace =>
+                        workspace.Id == workspaceId.Value && workspace.OwnerId == 1);
+
+                    if (!workspaceExists)
+                    {
+                        return NotFound();
+                    }
+                }
+
+                var projectsQuery = _context.Projects.AsNoTracking();
+
+                if (workspaceId.HasValue)
+                {
+                    projectsQuery = projectsQuery.Where(project =>
+                        project.WorkspaceId == workspaceId.Value);
+                }
+
+                var projects = await projectsQuery
                     .OrderByDescending(project => project.CreatedAt)
                     .Select(project => new ProjectListItemViewModel
                     {
@@ -41,7 +69,9 @@ namespace TaskFlow_Project_Managment_System.Controllers
             catch (Exception exception)
             {
                 _logger.LogError(exception, "Unable to load projects.");
-                ViewData["LoadError"] = "Projects could not be loaded. Check the database connection and try again.";
+                ViewData["LoadError"] =
+                    "Projects could not be loaded. Check the database connection and try again.";
+
                 return View(Array.Empty<ProjectListItemViewModel>());
             }
         }

@@ -4,8 +4,8 @@
     {
         public int Id { get; set; }
 
-        public int WorkspaceId { get; set; }
-        public WorkSpace WorkSpace { get; set; } = null!;
+        public int? WorkspaceId { get; set; }
+        public WorkSpace? WorkSpace { get; set; }
 
         public int UserId { get; set; }
         public User User { get; set; } = null!;

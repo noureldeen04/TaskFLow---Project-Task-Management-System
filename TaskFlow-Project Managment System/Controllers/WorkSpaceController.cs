@@ -114,6 +114,13 @@ namespace TaskFlow_Project_Managment_System.Controllers
             };
 
             _context.ActivityLogs.Add(activity);
+            _context.ActivityLogs.Add(new ActivityLog
+            {
+                WorkspaceId = null,
+                UserId = 1,
+                Action = "Workspace Created",
+                Description = $"Workspace '{workspace.Name}' was created."
+            });
             await _context.SaveChangesAsync();
 
             return RedirectToAction(nameof(Index));
@@ -191,6 +198,16 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 return NotFound();
             }
 
+            var deletedWorkspaceName = workspace.Name;
+
+            _context.ActivityLogs.Add(new ActivityLog
+            {
+                WorkspaceId = null,
+                UserId = 1,
+                Action = "Workspace Deleted",
+                Description = $"Workspace '{deletedWorkspaceName}' was deleted."
+            });
+
             foreach (var member in workspace.Members)
             {
                 member.WorkspaceId = null;
@@ -199,27 +216,14 @@ namespace TaskFlow_Project_Managment_System.Controllers
             _context.WorkSpaces.Remove(workspace);
             await _context.SaveChangesAsync();
 
-            return RedirectToAction(nameof(Index));
-        }
-
-        [HttpGet]
-        public async Task<IActionResult> InviteMember(int workspaceId)
-        {
-            var workspace = await _context.WorkSpaces
-                .FirstOrDefaultAsync(workspace =>
-                    workspace.Id == workspaceId && workspace.OwnerId == 1);
-
-            if (workspace == null)
+            if (Request.Cookies.TryGetValue("SelectedWorkspaceId", out var savedWorkspaceId) &&
+                int.TryParse(savedWorkspaceId, out var selectedWorkspaceId) &&
+                selectedWorkspaceId == id)
             {
-                return NotFound();
+                Response.Cookies.Delete("SelectedWorkspaceId");
             }
 
-            var model = new InviteMemberViewModel
-            {
-                WorkspaceId = workspace.Id
-            };
-
-            return View(model);
+            return RedirectToAction(nameof(Index));
         }
 
         [HttpPost]

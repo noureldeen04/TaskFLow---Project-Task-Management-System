@@ -81,7 +81,17 @@
             @foreach (var workspace in Model)
             {
                 <article class="workspace-card">
-                    <h2>@workspace.Name</h2>
+                    <div class="workspace-card__header">
+                        <h2>@workspace.Name</h2>
+
+                        <button type="button"
+                                class="btn btn-outline-danger workspace-btn-delete workspace-icon-button"
+                                aria-label="Delete @workspace.Name"
+                                title="Delete workspace"
+                                onclick="document.getElementById('deleteWorkspaceDialog-@workspace.Id').showModal()">
+                            <i class="bi bi-trash" aria-hidden="true"></i>
+                        </button>
+                    </div>
 
                     @if (!string.IsNullOrWhiteSpace(workspace.Description))
                     {
@@ -102,6 +112,40 @@
                        class="btn btn-outline-primary">
                         View Workspace
                     </a>
+
+                    <dialog id="deleteWorkspaceDialog-@workspace.Id"
+                            class="workspace-delete-dialog">
+                        <h2>Delete Workspace?</h2>
+
+                        <p>
+                            Are you sure you want to delete
+                            <strong>@workspace.Name</strong>?
+                        </p>
+
+                        <p class="text-danger">
+                            Its teams, projects, tasks, and related data will also be deleted.
+                        </p>
+
+                        <div class="workspace-form-card__actions">
+                            <button type="button"
+                                    class="btn tf-btn-outline"
+                                    onclick="document.getElementById('deleteWorkspaceDialog-@workspace.Id').close()">
+                                Cancel
+                            </button>
+
+                            <form asp-controller="WorkSpace"
+                                  asp-action="DeleteConfirmed"
+                                  method="post">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@workspace.Id" />
+
+                                <button type="submit"
+                                        class="btn btn-outline-danger workspace-btn-delete">
+                                    Delete Workspace
+                                </button>
+                            </form>
+                        </div>
+                    </dialog>
                 </article>
             }
         </div>
