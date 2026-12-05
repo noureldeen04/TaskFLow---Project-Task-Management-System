@@ -1,119 +1,102 @@
-PROJECT NAME : TaskFLow--Project-Task-Management-System
+# TaskFlow
 
-Instructor name  : Ayed Ali
+> A collaborative project and task management system built with ASP.NET Core MVC.
 
+TaskFlow is a web application designed to help teams organize work in one place. It brings workspaces, teams, projects, Kanban boards, task tracking, and collaboration tools into a single workflow.
 
-Group Code : YAT850A_CAI5_SWD5_S1_DEPI5
+## Overview
 
+The project is being developed as a practical Full Stack .NET application, with an emphasis on clean application structure, relational data modeling, and team collaboration.
 
-Introduction and idea :  
-TaskFlow is a web-based Project and Task Management System designed to help teams 
-organize their work, manage projects, assign tasks, and track progress
-efficiently through a centralized platform.
-The system aims to simplify team collaboration and improve productivity by providing essential project
-management tools, including task assignment,
-status tracking, project progress monitoring, comments, and notifications.
-TaskFlow is being developed using ASP.NET Core MVC and Entity Framework Core,
-with SQL Server as its database management system. 
-The project focuses on applying Full Stack .NET development concepts, database design, 
-object-oriented programming, and software architecture principles in a practical real-world application.
+## Core Areas
 
+The current codebase contains domain models and application areas for:
 
-=========================================================================
+- **Workspaces and teams** — organize people and workspaces.
+- **Project management** — create and organize projects, with project-level settings and permissions.
+- **Kanban boards** — organize work into boards and ordered columns.
+- **Task management** — manage task status, priority, assignments, subtasks, labels, and custom fields.
+- **Collaboration** — comments, threaded replies, and file attachments.
+- **Notifications and activity** — notification handling and activity history.
+- **Archiving** — archive support for projects and tasks.
 
+> TaskFlow is an active development project. The presence of a model or module in the codebase does not necessarily mean every related workflow is complete.
 
-TEAM MEMBERS :
+## Tech Stack
 
-1- Nour-Eldeen kamal Zoubaa
+| Area | Technology |
+| --- | --- |
+| Framework | .NET 10 |
+| Web application | ASP.NET Core MVC |
+| Language | C# |
+| Data access | Entity Framework Core 10 |
+| Database | Microsoft SQL Server |
+| Real-time communication | SignalR |
+| UI | Bootstrap 5.3, HTML, CSS, JavaScript |
 
-2- Ahmed Essam 
+## Application Structure
 
-3- Julie Wissam William
+The solution follows an MVC-oriented structure:
 
-4- Shahd hany mohamed
+- **Controllers / Views** — web endpoints and user-facing pages.
+- **Models / Entities** — application entities and domain data.
+- **Context** — Entity Framework Core database context and mappings.
+- **Services** — business logic for projects, Kanban boards, and tasks.
+- **Hubs** — SignalR hub endpoints for real-time notifications.
+- **SYSTEM-DESIGN.md** — additional system design documentation.
 
-5- Mahmoud Mohamed abd elfatah
+## Getting Started
 
-6- Mennatallah Mohamed Mohamed
+### Prerequisites
 
+- .NET 10 SDK
+- Microsoft SQL Server
+- A code editor such as Visual Studio or Visual Studio Code
 
-=========================================================================
+### Clone the repository
 
+```bash
+git clone https://github.com/noureldeen04/TaskFLow---Project-Task-Management-System.git
+cd "TaskFLow---Project-Task-Management-System"
+```
 
-WORKING PLAN :
+### Restore dependencies
 
-Phase	Activities	Deliverables
+```bash
+dotnet restore "TaskFlow-Project Managment System/TaskFlow-Project Managment System.csproj"
+```
 
-Phase 1	         Requirements Analysis & Database Design	Requirements Document & ERD
+### Configure the database
 
-Phase 2	         MVC Setup & Database Configuration	Project Structure & Database
+Before running the application, configure a valid SQL Server connection string for `WorkFlowContext`.
 
-Phase 3	         Authentication & Team Management	Login, Registration & Workspace Management
+The current `WorkFlowContext.OnConfiguring` method contains a commented local connection-string example. Replace it with your local development configuration, for example:
 
-Phase 4	         Project & Task Management	Projects, Boards & Tasks
- 
-Phase 5	         Collaboration Features	Comments, Attachments & Notifications
+```csharp
+optionsBuilder.UseSqlServer(
+    "Server=.;Database=TaskFlowDb;Trusted_Connection=True;TrustServerCertificate=True;");
+```
 
-Phase 6        	 Reporting & Analytics	Dashboard, Charts & Gantt View
-         
-Phase 7          Testing, Integration & Deployment	Final Application & Documentation
+Use your own SQL Server settings. **Never commit real passwords, tokens, or production connection strings.**
 
+### Run the application
 
-=========================================================================
+From the repository root:
 
+```bash
+dotnet run --project "TaskFlow-Project Managment System/TaskFlow-Project Managment System.csproj"
+```
 
-ROLES & RESPONSIBILITIES 
+Use the local URL printed by the .NET CLI to open the application.
 
-TASKFLOW – FEATURES DISTRIBUTION (6 MEMBERS)
+## Documentation
 
-Ahmed Essam : Authentication & Roles
-   
-   - Register & Login
-   - Roles: Admin, User
-   - Basic Permission Service
+- [System Design](SYSTEM-DESIGN.md)
 
-Shahd hany : Workspace & Teams
+## Project Status
 
-   - Workspaces
-   - Teams & Members
-   - Email Invitations
-   - Member Activity Tracking
-   - Workspace & Team Permissions
+TaskFlow is a collaborative project under active development. Features, setup instructions, and documentation may evolve as the team continues implementation.
 
-Nour-Eldeen Zoubaa : Projects  Team Coordinator 
+---
 
-   -Database manipulation
-   - Create Project
-   - Project Templates: Basic, Agile, Scrum
-
- Julie Wissam : Project Settings & Dashboard
-   
-   Dashboard & Analytics:
-   -  Using Chart.js for visualizations:
-   -  Tasks by status (pie chart).
-   -  Project progress (progress bars).
-   -  Team member workload (bar chart).   Overdue tasks highlighting.
-   -   Velocity charts for sprints.   Burndown/burnup charts.
-
-   - Project Settings
-   - View/Edit Permissions
-   - Archive & Restore Projects
-
-Mennatallah Mohamed : Boards & Tasks – Part 1
-
-   - Kanban Board
-   - Create, Edit, Delete & Archive Tasks
-   - Status & Priority
-   - Assignees
-   - Drag & Drop
-
-  Mahmoud Mohamed : Boards & Tasks – Part 2 + Comments & Attachments
-   
-   - Subtasks & Custom Fields
-   - Comment Threads & Replies
-   - File Attachments
-   - @Mentions
-   - Rich Text Comments
-   - WIP Limits &Swimlanes
-
-=========================================================================
+Built with **ASP.NET Core** and **Entity Framework Core**.
