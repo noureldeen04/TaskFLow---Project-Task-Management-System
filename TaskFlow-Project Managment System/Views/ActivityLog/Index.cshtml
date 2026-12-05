@@ -1,0 +1,135 @@
+﻿@model TaskFlow_Project_Managment_System.Models.ViewModels.ActivityLogViewModel
+
+@{
+    ViewData["Title"] = "Activity Log";
+}
+
+<section class="workspace-page activity-log-page">
+    <header class="workspace-page__header">
+        <div>
+            <h1>Activity Log</h1>
+            <p class="tf-muted">Review activity across your workspaces.</p>
+        </div>
+    </header>
+
+    <div class="tf-card p-3 mb-3">
+        <form asp-controller="ActivityLog"
+              asp-action="Index"
+              method="get"
+              class="row g-3 align-items-end">
+
+            <div class="col-md-3">
+                <label asp-for="WorkspaceId" class="form-label">Workspace</label>
+                <select asp-for="WorkspaceId" class="form-select">
+                    <option value="">All workspaces</option>
+                    @foreach (var workspace in Model.Workspaces)
+                    {
+                        <option value="@workspace.Id">@workspace.Name</option>
+                    }
+                </select>
+            </div>
+
+            <div class="col-md-3">
+                <label asp-for="Action" class="form-label">Activity type (optional)</label>
+                <input asp-for="Action"
+                       class="form-control tf-form-control"
+                       placeholder="e.g., Workspace Updated" />
+            </div>
+
+            <div class="col-md-2">
+                <label asp-for="FromDate" class="form-label">From</label>
+                <input asp-for="FromDate"
+                       type="date"
+                       class="form-control tf-form-control" />
+            </div>
+
+            <div class="col-md-2">
+                <label asp-for="ToDate" class="form-label">To</label>
+                <input asp-for="ToDate"
+                       type="date"
+                       class="form-control tf-form-control" />
+            </div>
+
+            <div class="col-md-2 d-flex gap-2">
+                <button type="submit" class="btn tf-btn-primary">Filter</button>
+
+                <a asp-controller="ActivityLog"
+                   asp-action="Index"
+                   asp-route-clearFilters="true"
+                   class="btn tf-btn-outline">
+                    Clear
+                </a>
+            </div>
+        </form>
+    </div>
+
+    <div class="tf-card p-3">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h2 class="h5 mb-0">Activity</h2>
+
+            <form asp-controller="ActivityLog"
+                  asp-action="Export"
+                  method="get">
+                <input type="hidden"
+                       name="WorkspaceId"
+                       value="@Model.WorkspaceId" />
+
+                <input type="hidden"
+                       name="Action"
+                       value="@Model.Action" />
+
+                <input type="hidden"
+                       name="FromDate"
+                       value="@(Model.FromDate?.ToString("yyyy-MM-dd"))" />
+
+                <input type="hidden"
+                       name="ToDate"
+                       value="@(Model.ToDate?.ToString("yyyy-MM-dd"))" />
+
+                <button type="submit" class="btn tf-btn-outline">
+                    Export CSV
+                </button>
+            </form>
+        </div>
+
+        @if (Model.ActivityLogs.Count == 0)
+        {
+            <p class="tf-muted mb-0">No activity found for these filters.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Workspace</th>
+                            <th>User</th>
+                            <th>Action</th>
+                            <th>Description</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var activity in Model.ActivityLogs)
+                        {
+                            <tr>
+                                <td>@(activity.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, h:mm tt"))</td>
+                                <td>@(activity.Workspace?.Name ?? "Workspace event")</td>
+                                <td>
+                                    @(activity.User?.FullName
+                                        ?? activity.ActorName
+                                        ?? (activity.ActorType ==
+                                            TaskFlow_Project_Managment_System.Models.Enums.ActivityActorType.System
+                                                ? "System"
+                                                : "Unknown"))
+                                </td>
+                                <td>@activity.ActionType</td>
+                                <td>@activity.Description</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</section>
