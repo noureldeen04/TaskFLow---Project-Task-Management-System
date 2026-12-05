@@ -114,9 +114,16 @@
                         {
                             <tr>
                                 <td>@(activity.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, h:mm tt"))</td>
-                                <td>@(activity.WorkSpace?.Name ?? "Workspace event")</td>
-                                <td>@activity.User.FullName</td>
-                                <td>@activity.Action</td>
+                                <td>@(activity.Workspace?.Name ?? "Workspace event")</td>
+                                <td>
+                                    @(activity.User?.FullName
+                                        ?? activity.ActorName
+                                        ?? (activity.ActorType ==
+                                            TaskFlow_Project_Managment_System.Models.Enums.ActivityActorType.System
+                                                ? "System"
+                                                : "Unknown"))
+                                </td>
+                                <td>@activity.ActionType</td>
                                 <td>@activity.Description</td>
                             </tr>
                         }

@@ -666,36 +666,6 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.ToTable("Projects", (string)null);
                 });
 
-            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Team", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("Description")
-                        .HasMaxLength(500)
-                        .HasColumnType("nvarchar(500)");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<int>("WorkspaceId")
-                        .HasColumnType("int");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("WorkspaceId");
-
-                    b.ToTable("Teams", (string)null);
-                });
-
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.User", b =>
                 {
                     b.Property<int>("Id")
@@ -760,6 +730,42 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.HasIndex("OwnerId");
 
                     b.ToTable("Workspaces", (string)null);
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.WorkspaceInvitation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<int>("InvitedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvitedByUserId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.ToTable("WorkspaceInvitations", (string)null);
                 });
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.ActivityLog", b =>
@@ -1067,17 +1073,6 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("workSpaces");
                 });
 
-            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Team", b =>
-                {
-                    b.HasOne("TaskFlow_Project_Managment_System.Models.WorkSpace", "WorkSpace")
-                        .WithMany("Teams")
-                        .HasForeignKey("WorkspaceId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("WorkSpace");
-                });
-
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.User", b =>
                 {
                     b.HasOne("TaskFlow_Project_Managment_System.Models.WorkSpace", "workSpaces")
@@ -1116,21 +1111,6 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("InvitedByUser");
 
                     b.Navigation("WorkSpace");
-                });
-
-            modelBuilder.Entity("TeamUser", b =>
-                {
-                    b.HasOne("TaskFlow_Project_Managment_System.Models.User", null)
-                        .WithMany()
-                        .HasForeignKey("MembersId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("TaskFlow_Project_Managment_System.Models.Team", null)
-                        .WithMany()
-                        .HasForeignKey("TeamsId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.AllTask", b =>
@@ -1217,6 +1197,8 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("ActivityLogs");
 
                     b.Navigation("Attachments");
+
+                    b.Navigation("Invitations");
 
                     b.Navigation("Members");
 

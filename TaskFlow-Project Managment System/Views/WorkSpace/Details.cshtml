@@ -1,4 +1,5 @@
-﻿@model TaskFlow_Project_Managment_System.Models.WorkSpace
+﻿@using TaskFlow_Project_Managment_System.Models.Enums
+@model TaskFlow_Project_Managment_System.Models.WorkSpace
 
 @{
     ViewData["Title"] = Model.Name;
@@ -207,8 +208,12 @@
                 <div class="workspace-list">
                     @foreach (var team in Model.Teams)
                     {
+                        var teamMembers = team.TeamMembers
+                            .Select(teamMember => teamMember.User)
+                            .ToList();
+
                         var availableMembers = Model.Members
-                            .Where(member => !team.Members.Any(teamMember => teamMember.Id == member.Id))
+                            .Where(member => !teamMembers.Any(teamMember => teamMember.Id == member.Id))
                             .OrderBy(member => member.FullName)
                             .ToList();
 
@@ -221,12 +226,12 @@
                             }
 
                             <div class="workspace-team-members">
-                                <h4>Team Members (@team.Members.Count)</h4>
+                                <h4>Team Members (@teamMembers.Count)</h4>
 
-                                @if (team.Members.Count > 0)
+                                @if (teamMembers.Count > 0)
                                 {
                                     <div class="workspace-team-members__list">
-                                        @foreach (var member in team.Members.OrderBy(member => member.FullName))
+                                        @foreach (var member in teamMembers.OrderBy(member => member.FullName))
                                         {
                                             <div class="workspace-team-member">
                                                 <span class="workspace-team-member__name">
@@ -503,7 +508,7 @@
                 @foreach (var activity in latestActivities)
                 {
                     <article class="tf-card p-3 mb-3">
-                        <h3 class="h6">@activity.Action</h3>
+                        <h3 class="h6">@activity.ActionType</h3>
 
                         @if (!string.IsNullOrWhiteSpace(activity.Description))
                         {
@@ -511,7 +516,7 @@
                         }
 
                         <small class="tf-muted">
-                            By @activity.User.FullName ·
+                            By @(activity.ActorName ?? activity.User?.FullName ?? (activity.ActorType == ActivityActorType.System ? "System" : "Unknown")) ·
                             @activity.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, h:mm tt")
                         </small>
                     </article>
@@ -526,7 +531,7 @@
                             @foreach (var activity in olderActivities)
                             {
                                 <article class="tf-card p-3">
-                                    <h3 class="h6">@activity.Action</h3>
+                                    <h3 class="h6">@activity.ActionType</h3>
 
                                     @if (!string.IsNullOrWhiteSpace(activity.Description))
                                     {
@@ -534,7 +539,7 @@
                                     }
 
                                     <small class="tf-muted">
-                                        By @activity.User.FullName ·
+                                        By @(activity.ActorName ?? activity.User?.FullName ?? (activity.ActorType == ActivityActorType.System ? "System" : "Unknown")) ·
                                         @activity.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, h:mm tt")
                                     </small>
                                 </article>
@@ -577,3 +582,5 @@
         }
     </div>
 </section>
+
+

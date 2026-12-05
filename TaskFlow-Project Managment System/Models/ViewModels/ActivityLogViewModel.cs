@@ -1,4 +1,5 @@
 ﻿using TaskFlow_Project_Managment_System.Models;
+using TaskFlow_Project_Managment_System.Models.Entities;
 
 namespace TaskFlow_Project_Managment_System.Models.ViewModels
 {

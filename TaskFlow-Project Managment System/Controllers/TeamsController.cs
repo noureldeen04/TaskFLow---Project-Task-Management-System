@@ -1,7 +1,8 @@
 ﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
-using TaskFlow_Project_Managment_System.Models;
+using TaskFlow_Project_Managment_System.Models.Entities;
+using TaskFlow_Project_Managment_System.Models.Enums;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 
 namespace TaskFlow_Project_Managment_System.Controllers
@@ -19,8 +20,10 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Create(int workspaceId)
         {
             var workspace = await _context.WorkSpaces
+                .AsNoTracking()
                 .FirstOrDefaultAsync(workspace =>
-                    workspace.Id == workspaceId && workspace.OwnerId == 1);
+                    workspace.Id == workspaceId &&
+                    workspace.OwnerId == 1);
 
             if (workspace == null)
             {
@@ -46,7 +49,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
             var workspace = await _context.WorkSpaces
                 .FirstOrDefaultAsync(workspace =>
-                    workspace.Id == model.WorkspaceId && workspace.OwnerId == 1);
+                    workspace.Id == model.WorkspaceId &&
+                    workspace.OwnerId == 1);
 
             if (workspace == null)
             {
@@ -59,18 +63,19 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 Description = string.IsNullOrWhiteSpace(model.Description)
                     ? null
                     : model.Description.Trim(),
-                WorkspaceId = workspace.Id
+                WorkspaceId = workspace.Id,
+                Workspace = workspace
             };
 
             _context.Teams.Add(team);
+            await _context.SaveChangesAsync();
 
-            _context.ActivityLogs.Add(new ActivityLog
-            {
-                WorkspaceId = workspace.Id,
-                UserId = 1,
-                Action = "Team Created",
-                Description = $"Team '{team.Name}' was created."
-            });
+            _context.ActivityLogs.Add(CreateActivityLog(
+                workspaceId: workspace.Id,
+                entityType: ActivityEntityType.Team,
+                entityId: team.Id,
+                actionType: ActivityActionType.Created,
+                description: $"Team '{team.Name}' was created."));
 
             await _context.SaveChangesAsync();
 
@@ -84,9 +89,11 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Edit(int id)
         {
             var team = await _context.Teams
-                .Include(team => team.WorkSpace)
+                .Include(team => team.Workspace)
+                .AsNoTracking()
                 .FirstOrDefaultAsync(team =>
-                    team.Id == id && team.WorkSpace.OwnerId == 1);
+                    team.Id == id &&
+                    team.Workspace.OwnerId == 1);
 
             if (team == null)
             {
@@ -114,9 +121,10 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
 
             var team = await _context.Teams
-                .Include(team => team.WorkSpace)
+                .Include(team => team.Workspace)
                 .FirstOrDefaultAsync(team =>
-                    team.Id == model.Id && team.WorkSpace.OwnerId == 1);
+                    team.Id == model.Id &&
+                    team.Workspace.OwnerId == 1);
 
             if (team == null)
             {
@@ -128,13 +136,13 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 ? null
                 : model.Description.Trim();
 
-            _context.ActivityLogs.Add(new ActivityLog
-            {
-                WorkspaceId = team.WorkspaceId,
-                UserId = 1,
-                Action = "Team Updated",
-                Description = $"Team '{team.Name}' was updated."
-            });
+            _context.ActivityLogs.Add(CreateActivityLog(
+                workspaceId: team.WorkspaceId,
+                entityType: ActivityEntityType.Team,
+                entityId: team.Id,
+                actionType: ActivityActionType.Updated,
+                description: $"Team '{team.Name}' was updated."));
+
             await _context.SaveChangesAsync();
 
             return RedirectToAction(
@@ -148,9 +156,10 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Delete(int id)
         {
             var team = await _context.Teams
-                .Include(team => team.WorkSpace)
+                .Include(team => team.Workspace)
                 .FirstOrDefaultAsync(team =>
-                    team.Id == id && team.WorkSpace.OwnerId == 1);
+                    team.Id == id &&
+                    team.Workspace.OwnerId == 1);
 
             if (team == null)
             {
@@ -158,14 +167,14 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
 
             var workspaceId = team.WorkspaceId;
+            var teamName = team.Name;
 
-            _context.ActivityLogs.Add(new ActivityLog
-            {
-                WorkspaceId = workspaceId,
-                UserId = 1,
-                Action = "Team Deleted",
-                Description = $"Team '{team.Name}' was deleted."
-            });
+            _context.ActivityLogs.Add(CreateActivityLog(
+                workspaceId: workspaceId,
+                entityType: ActivityEntityType.Team,
+                entityId: team.Id,
+                actionType: ActivityActionType.Deleted,
+                description: $"Team '{teamName}' was deleted."));
 
             _context.Teams.Remove(team);
             await _context.SaveChangesAsync();
@@ -182,11 +191,17 @@ namespace TaskFlow_Project_Managment_System.Controllers
         {
             if (!ModelState.IsValid)
             {
-                TempData["TeamMemberError"] = "Please select a valid team member.";
-                return RedirectToAction("Details", "WorkSpace", new { id = model.WorkspaceId });
+                TempData["TeamMemberError"] =
+                    "Please select a valid team member.";
+
+                return RedirectToAction(
+                    "Details",
+                    "WorkSpace",
+                    new { id = model.WorkspaceId });
             }
 
             var workspace = await _context.WorkSpaces
+                .AsNoTracking()
                 .FirstOrDefaultAsync(workspace =>
                     workspace.Id == model.WorkspaceId &&
                     workspace.OwnerId == 1);
@@ -197,7 +212,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
 
             var team = await _context.Teams
-                .Include(team => team.Members)
+                .Include(team => team.TeamMembers)
                 .FirstOrDefaultAsync(team =>
                     team.Id == model.TeamId &&
                     team.WorkspaceId == workspace.Id);
@@ -208,6 +223,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
 
             var user = await _context.Users
+                .AsNoTracking()
                 .FirstOrDefaultAsync(user =>
                     user.Id == model.UserId &&
                     user.WorkspaceId == workspace.Id);
@@ -217,33 +233,51 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 TempData["TeamMemberError"] =
                     "The selected user is not a member of this Workspace.";
 
-                return RedirectToAction("Details", "WorkSpace", new { id = workspace.Id });
+                return RedirectToAction(
+                    "Details",
+                    "WorkSpace",
+                    new { id = workspace.Id });
             }
 
-            if (team.Members.Any(member => member.Id == user.Id))
+            var alreadyMember = team.TeamMembers
+                .Any(teamMember => teamMember.UserId == user.Id);
+
+            if (alreadyMember)
             {
                 TempData["TeamMemberError"] =
                     "This user is already a member of the Team.";
 
-                return RedirectToAction("Details", "WorkSpace", new { id = workspace.Id });
+                return RedirectToAction(
+                    "Details",
+                    "WorkSpace",
+                    new { id = workspace.Id });
             }
 
-            team.Members.Add(user);
-
-            _context.ActivityLogs.Add(new ActivityLog
+            var teamMember = new TeamMember
             {
-                WorkspaceId = workspace.Id,
-                UserId = 1,
-                Action = "Team Member Added",
-                Description = $"{user.FullName} was added to Team '{team.Name}'."
-            });
+                TeamId = team.Id,
+                UserId = user.Id,
+                JoinedAt = DateTime.UtcNow
+            };
+
+            _context.TeamMembers.Add(teamMember);
+
+            _context.ActivityLogs.Add(CreateActivityLog(
+                workspaceId: workspace.Id,
+                entityType: ActivityEntityType.Team,
+                entityId: team.Id,
+                actionType: ActivityActionType.Added,
+                description: $"{user.FullName} was added to Team '{team.Name}'."));
 
             await _context.SaveChangesAsync();
 
             TempData["TeamMemberSuccess"] =
                 $"{user.FullName} was added to the Team.";
 
-            return RedirectToAction("Details", "WorkSpace", new { id = workspace.Id });
+            return RedirectToAction(
+                "Details",
+                "WorkSpace",
+                new { id = workspace.Id });
         }
 
         [HttpPost]
@@ -251,43 +285,70 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> RemoveMember(int teamId, int userId)
         {
             var team = await _context.Teams
-                .Include(team => team.Members)
+                .Include(team => team.Workspace)
+                .Include(team => team.TeamMembers)
                 .FirstOrDefaultAsync(team =>
                     team.Id == teamId &&
-                    team.WorkSpace.OwnerId == 1);
+                    team.Workspace.OwnerId == 1);
 
             if (team == null)
             {
                 return NotFound();
             }
 
-            var member = team.Members
-                .FirstOrDefault(member => member.Id == userId);
+            var teamMember = team.TeamMembers
+                .FirstOrDefault(member => member.UserId == userId);
 
-            if (member == null)
+            if (teamMember == null)
             {
                 return NotFound();
             }
 
-            team.Members.Remove(member);
+            var user = await _context.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(user => user.Id == userId);
 
-            _context.ActivityLogs.Add(new ActivityLog
-            {
-                WorkspaceId = team.WorkspaceId,
-                UserId = 1,
-                Action = "Team Member Removed",
-                Description = $"{member.FullName} was removed from Team '{team.Name}'."
-            });
+            var memberName = user?.FullName ?? "The user";
+            var workspaceId = team.WorkspaceId;
+            var teamName = team.Name;
+
+            _context.TeamMembers.Remove(teamMember);
+
+            _context.ActivityLogs.Add(CreateActivityLog(
+                workspaceId: workspaceId,
+                entityType: ActivityEntityType.Team,
+                entityId: team.Id,
+                actionType: ActivityActionType.Removed,
+                description: $"{memberName} was removed from Team '{teamName}'."));
 
             await _context.SaveChangesAsync();
 
             TempData["TeamMemberSuccess"] =
-                $"{member.FullName} was removed from the Team.";
+                $"{memberName} was removed from the Team.";
 
             return RedirectToAction(
                 "Details",
                 "WorkSpace",
-                new { id = team.WorkspaceId });
+                new { id = workspaceId });
+        }
+
+        private static ActivityLog CreateActivityLog(
+            int? workspaceId,
+            ActivityEntityType entityType,
+            int entityId,
+            ActivityActionType actionType,
+            string description)
+        {
+            return new ActivityLog
+            {
+                WorkspaceId = workspaceId,
+                UserId = 1,
+                ActorType = ActivityActorType.User,
+                EntityType = entityType,
+                EntityId = entityId,
+                ActionType = actionType,
+                Description = description
+            };
         }
     }
 }

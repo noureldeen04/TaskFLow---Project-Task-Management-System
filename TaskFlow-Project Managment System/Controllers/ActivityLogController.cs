@@ -4,7 +4,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
-using TaskFlow_Project_Managment_System.Models;
+using TaskFlow_Project_Managment_System.Models.Entities;
+using TaskFlow_Project_Managment_System.Models.Enums;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 
 namespace TaskFlow_Project_Managment_System.Controllers
@@ -156,13 +157,28 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
             foreach (var activity in activities)
             {
+                var workspaceName = activity.Workspace?.Name
+                    ?? (activity.EntityType == ActivityEntityType.Workspace
+                        ? "Workspace event"
+                        : "No workspace");
+
+                var userName =
+                    activity.ActorName ??
+                    activity.User?.FullName ??
+                    (activity.ActorType == ActivityActorType.System
+                        ? "System"
+                        : "Unknown user");
+
+                var actionName =
+                    $"{activity.EntityType} {activity.ActionType}";
+
                 csv.AppendLine(string.Join(",",
                     EscapeCsv(activity.CreatedAt
                         .ToLocalTime()
                         .ToString("yyyy-MM-dd HH:mm:ss")),
-                    EscapeCsv(activity.WorkSpace?.Name ?? "Workspace event"),
-                    EscapeCsv(activity.User.FullName),
-                    EscapeCsv(activity.Action),
+                    EscapeCsv(workspaceName),
+                    EscapeCsv(userName),
+                    EscapeCsv(actionName),
                     EscapeCsv(activity.Description)));
             }
 
@@ -181,23 +197,25 @@ namespace TaskFlow_Project_Managment_System.Controllers
         {
             var query = _context.ActivityLogs
                 .AsNoTracking()
-                .Include(activity => activity.WorkSpace)
+                .Include(activity => activity.Workspace)
                 .Include(activity => activity.User)
                 .Where(activity =>
-                    (activity.WorkSpace != null &&
-                     activity.WorkSpace.OwnerId == 1 &&
-                     activity.Action != "Workspace Created") ||
+                    (activity.Workspace != null &&
+                     activity.Workspace.OwnerId == 1) ||
                     (activity.WorkspaceId == null &&
-                     activity.UserId == 1));
+                     (activity.UserId == 1 ||
+                      (activity.ActorType == ActivityActorType.System &&
+                       activity.EntityType == ActivityEntityType.Workspace))));
 
             if (filters.WorkspaceId.HasValue)
             {
+                var workspaceId = filters.WorkspaceId.Value;
+
                 query = query.Where(activity =>
-                    activity.WorkspaceId == filters.WorkspaceId.Value ||
+                    activity.WorkspaceId == workspaceId ||
                     (activity.WorkspaceId == null &&
-                     activity.UserId == 1 &&
-                     (activity.Action == "Workspace Deleted" ||
-                      activity.Action == "Workspace Created")));
+                     activity.EntityType == ActivityEntityType.Workspace &&
+                     activity.EntityId == workspaceId));
             }
 
             if (!string.IsNullOrWhiteSpace(filters.Action))
@@ -213,10 +231,26 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
                 foreach (var term in searchTerms)
                 {
+                    var matchingActions = Enum
+                        .GetValues<ActivityActionType>()
+                        .Where(action => action.ToString().Contains(
+                            term,
+                            StringComparison.OrdinalIgnoreCase))
+                        .ToArray();
+
+                    var matchingEntities = Enum
+                        .GetValues<ActivityEntityType>()
+                        .Where(entity => entity.ToString().Contains(
+                            term,
+                            StringComparison.OrdinalIgnoreCase))
+                        .ToArray();
+
                     query = query.Where(activity =>
-                        activity.Action.Contains(term) ||
-                        (activity.Description != null &&
-                         activity.Description.Contains(term)));
+                        matchingActions.Contains(activity.ActionType) ||
+                        matchingEntities.Contains(activity.EntityType) ||
+                        activity.Description.Contains(term) ||
+                        (activity.ActorName != null &&
+                         activity.ActorName.Contains(term)));
                 }
             }
 

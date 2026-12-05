@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>TaskFlow_Project_Managment_System</RootNamespace>
+    <UserSecretsId>c94348fc-0a0c-4030-bf5f-d7c339f181f5</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
