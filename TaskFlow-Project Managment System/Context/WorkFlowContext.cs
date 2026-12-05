@@ -10,60 +10,47 @@ namespace TaskFlow_Project_Managment_System.Context
 {
     public class WorkFlowContext : IdentityDbContext<User, IdentityRole<int>, int>
     {
-        public WorkFlowContext(DbContextOptions<WorkFlowContext> options) : base(options) { }
+        public WorkFlowContext(DbContextOptions<WorkFlowContext> options)
+            : base(options)
+        {
+        }
 
         public override DbSet<User> Users { get; set; } = null!;
 
+
+
         public DbSet<WorkSpace> WorkSpaces { get; set; }
-
-        public DbSet<Project> Projects { get; set; }
-
-        public DbSet<AllTask> Tasks { get; set; }
-
-        public DbSet<ProjectPermissionSettings> ProjectPermissionSettings { get; set; }
-
-        public DbSet<Board> Boards { get; set; }
-
-        public DbSet<BoardColumn> BoardColumns { get; set; }
-
-        public DbSet<TaskAssignee> TaskAssignees { get; set; }
-
-        public DbSet<SubTask> SubTasks { get; set; }
-
-        public DbSet<Label> Labels { get; set; }
-
-        public DbSet<TaskLabel> TaskLabels { get; set; }
-
-        public DbSet<CustomField> CustomFields { get; set; }
-
-        public DbSet<TaskCustomFieldValue> TaskCustomFieldValues { get; set; }
-
-        public DbSet<Comments> Comments { get; set; }
-
-
         public DbSet<Team> Teams { get; set; }
         public DbSet<TeamMember> TeamMembers { get; set; }
-
-
-
         public DbSet<ActivityLog> ActivityLogs { get; set; }
-
         public DbSet<Attachment> Attachments { get; set; }
-
         public DbSet<CommentReply> CommentReplies { get; set; }
+        public DbSet<Project> Projects { get; set; }
+        public DbSet<AllTask> Tasks { get; set; }
+        public DbSet<ProjectPermissionSettings> ProjectPermissionSettings { get; set; }
+        public DbSet<Board> Boards { get; set; }
+        public DbSet<BoardColumn> BoardColumns { get; set; }
+        public DbSet<TaskAssignee> TaskAssignees { get; set; }
+        public DbSet<SubTask> SubTasks { get; set; }
+        public DbSet<Label> Labels { get; set; }
+        public DbSet<TaskLabel> TaskLabels { get; set; }
+        public DbSet<CustomField> CustomFields { get; set; }
+        public DbSet<TaskCustomFieldValue> TaskCustomFieldValues { get; set; }
+        public DbSet<Comments> Comments { get; set; }
+        public DbSet<Notification> Notifications { get; set; }
 
-
-        // Nour-Zoubaa Connection string
-        // "Data Source=ZOUBAA\\SQLEXPRESS;Initial Catalog=TaskFlowFP;Integrated Security=True;Connect Timeout=30;Encrypt=True;Trust Server Certificate=True;Application Intent=ReadWrite;Multi Subnet Failover=False;Command Timeout=30"
-        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+        protected override void OnConfiguring(
+            DbContextOptionsBuilder optionsBuilder)
         {
-            optionsBuilder.UseSqlServer("Data Source=ZOUBAA\\SQLEXPRESS;Initial Catalog=TaskFlowFP;Integrated Security=True;Connect Timeout=30;Encrypt=True;Trust Server Certificate=True;Application Intent=ReadWrite;Multi Subnet Failover=False;Command Timeout=30");
+            if (!optionsBuilder.IsConfigured)
+            {
+                optionsBuilder.UseSqlServer(
+                  //"Server=.;Database=TaskFlow_Local;Trusted_Connection=True;TrustServerCertificate=True;");
+            }
         }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            base.OnModelCreating(modelBuilder);
-
             modelBuilder.Entity<IdentityUserLogin<int>>(entity =>
             {
                 entity.Property(login => login.LoginProvider).HasMaxLength(128);
@@ -77,44 +64,52 @@ namespace TaskFlow_Project_Managment_System.Context
             });
 
 
-            modelBuilder.Entity<User>(e =>
-            {
+
+
                 e.ToTable("AspNetUsers");
                 e.HasKey(u => u.Id);
                 e.HasIndex(u => u.Email).IsUnique();
                 e.Property(u => u.FullName).IsRequired().HasMaxLength(100);
                 e.Property(u => u.Email).IsRequired().HasMaxLength(250);
                 e.Property(u => u.PasswordHash).HasMaxLength(512).IsRequired(false);
+                e.Property(u => u.FullName).IsRequired().HasMaxLength(100);
+                e.Property(u => u.Email).IsRequired().HasMaxLength(250);
 
-                e.HasOne(u => u.workSpaces)
-                    .WithMany(w => w.Members)
-                    .HasForeignKey(u => u.WorkspaceId)
+                e.Property(user => user.FullName)
+                    .IsRequired()
+                    .HasMaxLength(100);
+
+                e.Property(user => user.Email)
+                    .IsRequired()
+                    .HasMaxLength(250);
+
+                e.HasOne(user => user.workSpaces)
+                    .WithMany(workspace => workspace.Members)
+                    .HasForeignKey(user => user.WorkspaceId)
                     .IsRequired(false)
                     .OnDelete(DeleteBehavior.Restrict);
-                //For AUTH
-                e.Property(u => u.WorkspaceRole)
-                .HasConversion<int>()
-                .IsRequired()
-                .HasDefaultValue(WorkspaceRole.Member);
+
+                e.Property(user => user.WorkspaceRole)
+                    .HasConversion<int>()
+                    .IsRequired()
+                    .HasDefaultValue(WorkspaceRole.Member);
             });
 
             modelBuilder.Entity<WorkSpace>(e =>
             {
                 e.ToTable("Workspaces");
+                e.HasKey(workspace => workspace.Id);
 
-                e.HasKey(w => w.Id);
-
-                e.Property(w => w.Name)
+                e.Property(workspace => workspace.Name)
                     .IsRequired()
                     .HasMaxLength(100);
 
-                e.Property(w => w.Description)
+                e.Property(workspace => workspace.Description)
                     .HasMaxLength(500);
 
-                // Workspace Owner
-                e.HasOne(w => w.Owner)
-                    .WithMany(u => u.OwnedWorkspaces)
-                    .HasForeignKey(w => w.OwnerId)
+                e.HasOne(workspace => workspace.Owner)
+                    .WithMany(user => user.OwnedWorkspaces)
+                    .HasForeignKey(workspace => workspace.OwnerId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Restrict);
             });
@@ -122,55 +117,55 @@ namespace TaskFlow_Project_Managment_System.Context
             modelBuilder.Entity<Project>(e =>
             {
                 e.ToTable("Projects");
-                e.HasKey(p => p.Id);
-                e.Property(p => p.Name).IsRequired().HasMaxLength(100);
-                e.Property(p => p.Description).HasMaxLength(1000);
+                e.HasKey(project => project.Id);
 
-                //workspace FK
-                e.HasOne(p => p.workSpaces)
-                .WithMany(p => p.Projects)
-                .HasForeignKey(p => p.WorkspaceId)
-                .IsRequired()
-                .OnDelete(DeleteBehavior.Cascade);
+                e.Property(project => project.Name)
+                    .IsRequired()
+                    .HasMaxLength(100);
 
-                //Created by user FK
-                e.HasOne(p => p.Users)
-                .WithMany(p => p.CreatedProjects)
-                .HasForeignKey(p => p.CreatedByUserId)
-                .IsRequired()
-                .OnDelete(DeleteBehavior.Restrict);
+                e.Property(project => project.Description)
+                    .HasMaxLength(1000);
 
-                e.HasOne(p => p.PermissionSettings)
-                    .WithOne(settings => settings.Project)
-                    .HasForeignKey<ProjectPermissionSettings>(settings => settings.ProjectId)
+                e.HasOne(project => project.workSpaces)
+                    .WithMany(workspace => workspace.Projects)
+                    .HasForeignKey(project => project.WorkspaceId)
+                    .IsRequired()
                     .OnDelete(DeleteBehavior.Cascade);
 
+                e.HasOne(project => project.Users)
+                    .WithMany(user => user.CreatedProjects)
+                    .HasForeignKey(project => project.CreatedByUserId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Restrict);
 
+                e.HasOne(project => project.PermissionSettings)
+                    .WithOne(settings => settings.Project)
+                    .HasForeignKey<ProjectPermissionSettings>(
+                        settings => settings.ProjectId)
+                    .OnDelete(DeleteBehavior.Cascade);
 
-                e.Property(p => p.IsArchived)
-                .IsRequired()
-                .HasDefaultValue(false);
+                e.Property(project => project.IsArchived)
+                    .IsRequired()
+                    .HasDefaultValue(false);
 
-                e.Property(p => p.ArchivedAt)
+                e.Property(project => project.ArchivedAt)
                     .IsRequired(false);
 
-                // Optional relationship with the user who archived the project
                 e.HasOne<User>()
                     .WithMany()
-                    .HasForeignKey(p => p.ArchivedByUserId)
+                    .HasForeignKey(project => project.ArchivedByUserId)
                     .IsRequired(false)
                     .OnDelete(DeleteBehavior.Restrict);
 
-                    e.HasIndex(p => p.IsArchived);
-
-                    e.HasIndex(p => p.ArchivedByUserId);
-
+                e.HasIndex(project => project.IsArchived);
+                e.HasIndex(project => project.ArchivedByUserId);
             });
 
             modelBuilder.Entity<ProjectPermissionSettings>(e =>
             {
                 e.ToTable("ProjectPermissionSettings");
                 e.HasKey(settings => settings.ProjectId);
+
                 e.Property(settings => settings.ViewAccess).IsRequired();
                 e.Property(settings => settings.EditAccess).IsRequired();
                 e.Property(settings => settings.UpdatedAt).IsRequired();
@@ -179,77 +174,86 @@ namespace TaskFlow_Project_Managment_System.Context
             modelBuilder.Entity<AllTask>(e =>
             {
                 e.ToTable("Tasks");
-                e.HasKey(t => t.Id);
-                e.Property(t => t.Title).IsRequired().HasMaxLength(200);
-                e.Property(t => t.Description).HasMaxLength(4000);
-                e.Property(t => t.Priority).HasConversion<int>().IsRequired();
-                e.Property(t => t.EstimatedTime).HasPrecision(8, 2);
+                e.HasKey(task => task.Id);
 
+                e.Property(task => task.Title)
+                    .IsRequired()
+                    .HasMaxLength(200);
 
-                //relation with project 
-                e.HasOne(t => t.projects)
-                .WithMany(t => t.ProjectTasks)
-                .HasForeignKey(t => t.ProjectId)
-                .IsRequired()
-                .OnDelete(DeleteBehavior.Cascade);
-                e.HasIndex(t => t.ProjectId);
-                //position for task in column
-                e.Property(t => t.Position)
-                .IsRequired()
-                .HasDefaultValue(0);
+                e.Property(task => task.Description)
+                    .HasMaxLength(4000);
 
-                e.HasIndex(t => new { t.BoardColumnId, t.Position });
+                e.Property(task => task.Priority)
+                    .HasConversion<int>()
+                    .IsRequired();
 
-                //relations with user table 
-                //Creation
-                e.HasOne(t => t.CreatedByUser)
-                .WithMany(t => t.CreatedTasks)
-                .HasForeignKey(t => t.CreatedByUserId)
-                .IsRequired()
-                .OnDelete(DeleteBehavior.Restrict);
+                e.Property(task => task.EstimatedTime)
+                    .HasPrecision(8, 2);
 
-                e.HasOne(t => t.BoardColumn)
-                .WithMany(c => c.Tasks)
-                .HasForeignKey(t => t.BoardColumnId)
-                .IsRequired()
-                .OnDelete(DeleteBehavior.Restrict);
-                e.HasIndex(t => t.BoardColumnId);
+                e.HasOne(task => task.projects)
+                    .WithMany(project => project.ProjectTasks)
+                    .HasForeignKey(task => task.ProjectId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Cascade);
 
-                e.Property(t => t.IsArchived)
+                e.HasIndex(task => task.ProjectId);
+
+                e.Property(task => task.Position)
+                    .IsRequired()
+                    .HasDefaultValue(0);
+
+                e.HasIndex(task => new
+                {
+                    task.BoardColumnId,
+                    task.Position
+                });
+
+                e.HasOne(task => task.CreatedByUser)
+                    .WithMany(user => user.CreatedTasks)
+                    .HasForeignKey(task => task.CreatedByUserId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                e.HasOne(task => task.BoardColumn)
+                    .WithMany(column => column.Tasks)
+                    .HasForeignKey(task => task.BoardColumnId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                e.HasIndex(task => task.BoardColumnId);
+
+                e.Property(task => task.IsArchived)
                     .IsRequired()
                     .HasDefaultValue(false);
 
-                e.Property(t => t.ArchivedAt)
+                e.Property(task => task.ArchivedAt)
                     .IsRequired(false);
 
-                // Optional relationship with the user who archived the task
                 e.HasOne<User>()
                     .WithMany()
-                    .HasForeignKey(t => t.ArchivedByUserId)
+                    .HasForeignKey(task => task.ArchivedByUserId)
                     .IsRequired(false)
                     .OnDelete(DeleteBehavior.Restrict);
 
-                e.HasIndex(t => t.IsArchived);
-
-                e.HasIndex(t => t.ArchivedByUserId);
+                e.HasIndex(task => task.IsArchived);
+                e.HasIndex(task => task.ArchivedByUserId);
             });
 
             modelBuilder.Entity<Board>(e =>
             {
                 e.ToTable("Boards");
+                e.HasKey(board => board.Id);
 
-                e.HasKey(b => b.Id);
-
-                e.Property(b => b.Title)
+                e.Property(board => board.Title)
                     .IsRequired()
                     .HasMaxLength(150);
 
-                e.Property(b => b.Description)
+                e.Property(board => board.Description)
                     .HasMaxLength(500);
 
-                e.HasOne(b => b.Project)
-                    .WithMany(p => p.Boards)
-                    .HasForeignKey(b => b.ProjectId)
+                e.HasOne(board => board.Project)
+                    .WithMany(project => project.Boards)
+                    .HasForeignKey(board => board.ProjectId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Cascade);
             });
@@ -257,248 +261,253 @@ namespace TaskFlow_Project_Managment_System.Context
             modelBuilder.Entity<BoardColumn>(e =>
             {
                 e.ToTable("BoardColumns");
+                e.HasKey(column => column.Id);
 
-                e.HasKey(c => c.Id);
-                e.Property(c => c.Title).IsRequired().HasMaxLength(100);
-                e.Property(c => c.Status).HasConversion<int>().IsRequired();
+                e.Property(column => column.Title)
+                    .IsRequired()
+                    .HasMaxLength(100);
 
+                e.Property(column => column.Status)
+                    .HasConversion<int>()
+                    .IsRequired();
 
-                e.HasOne(c => c.Board)
-                    .WithMany(b => b.Columns)
-                    .HasForeignKey(c => c.BoardId)
+                e.HasOne(column => column.Board)
+                    .WithMany(board => board.Columns)
+                    .HasForeignKey(column => column.BoardId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Cascade);
 
-                e.HasIndex(c => new { c.BoardId, c.Order }).IsUnique();
+                e.HasIndex(column => new
+                {
+                    column.BoardId,
+                    column.Order
+                }).IsUnique();
             });
 
             modelBuilder.Entity<TaskAssignee>(e =>
             {
                 e.ToTable("TaskAssignees");
+                e.HasKey(assignment => new
+                {
+                    assignment.TaskId,
+                    assignment.UserId
+                });
 
-                // Composite Primary Key
-                e.HasKey(ta => new { ta.TaskId, ta.UserId });
-
-                e.Property(ta => ta.AssignedAt)
+                e.Property(assignment => assignment.AssignedAt)
                     .IsRequired();
 
-                // Task relationship
-                e.HasOne(ta => ta.Task)
-                    .WithMany(t => t.TaskAssignees)
-                    .HasForeignKey(ta => ta.TaskId)
+                e.HasOne(assignment => assignment.Task)
+                    .WithMany(task => task.TaskAssignees)
+                    .HasForeignKey(assignment => assignment.TaskId)
                     .OnDelete(DeleteBehavior.Cascade);
 
-                // User relationship
-                e.HasOne(ta => ta.User)
-                    .WithMany(u => u.TaskAssignments)
-                    .HasForeignKey(ta => ta.UserId)
+                e.HasOne(assignment => assignment.User)
+                    .WithMany(user => user.TaskAssignments)
+                    .HasForeignKey(assignment => assignment.UserId)
                     .OnDelete(DeleteBehavior.Restrict);
             });
-
 
             modelBuilder.Entity<SubTask>(e =>
             {
                 e.ToTable("Subtasks");
+                e.HasKey(subTask => subTask.Id);
 
-                e.HasKey(s => s.Id);
-
-                e.Property(s => s.Title)
+                e.Property(subTask => subTask.Title)
                     .IsRequired()
                     .HasMaxLength(200);
 
-                e.Property(s => s.IsCompleted)
+                e.Property(subTask => subTask.IsCompleted)
                     .IsRequired();
 
-                e.HasOne(s => s.Task)
-                    .WithMany(t => t.subtasks)
-                    .HasForeignKey(s => s.TaskId)
+                e.HasOne(subTask => subTask.Task)
+                    .WithMany(task => task.subtasks)
+                    .HasForeignKey(subTask => subTask.TaskId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Cascade);
 
-                e.HasIndex(s => new { s.TaskId, s.Position });
+                e.HasIndex(subTask => new
+                {
+                    subTask.TaskId,
+                    subTask.Position
+                });
             });
-
 
             modelBuilder.Entity<Label>(e =>
             {
                 e.ToTable("Labels");
+                e.HasKey(label => label.Id);
 
-                e.HasKey(l => l.Id);
-                e.Property(l => l.Name)
+                e.Property(label => label.Name)
                     .IsRequired()
                     .HasMaxLength(50);
 
-                e.Property(l => l.Color)
+                e.Property(label => label.Color)
                     .IsRequired()
                     .HasMaxLength(7);
 
-                // Project 1:M Label
-                e.HasOne(l => l.Project)
-                    .WithMany(p => p.Labels)
-                    .HasForeignKey(l => l.ProjectId)
+                e.HasOne(label => label.Project)
+                    .WithMany(project => project.Labels)
+                    .HasForeignKey(label => label.ProjectId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Cascade);
 
-                // Avoid duplicate label names within the same project
-                e.HasIndex(l => new { l.ProjectId, l.Name })
-                    .IsUnique();
+                e.HasIndex(label => new
+                {
+                    label.ProjectId,
+                    label.Name
+                }).IsUnique();
             });
-
-
-
 
             modelBuilder.Entity<TaskLabel>(e =>
             {
                 e.ToTable("TaskLabels");
+                e.HasKey(taskLabel => new
+                {
+                    taskLabel.TaskId,
+                    taskLabel.LabelId
+                });
 
-                // Composite Primary Key
-                e.HasKey(tl => new { tl.TaskId, tl.LabelId });
-
-                // Task relationship
-                e.HasOne(tl => tl.tasks)
-                    .WithMany(t => t.TaskLabels)
-                    .HasForeignKey(tl => tl.TaskId)
+                e.HasOne(taskLabel => taskLabel.tasks)
+                    .WithMany(task => task.TaskLabels)
+                    .HasForeignKey(taskLabel => taskLabel.TaskId)
                     .OnDelete(DeleteBehavior.NoAction);
 
-                // Label relationship
-                e.HasOne(tl => tl.labels)
-                    .WithMany(l => l.TaskLabels)
-                    .HasForeignKey(tl => tl.LabelId)
+                e.HasOne(taskLabel => taskLabel.labels)
+                    .WithMany(label => label.TaskLabels)
+                    .HasForeignKey(taskLabel => taskLabel.LabelId)
                     .OnDelete(DeleteBehavior.NoAction);
             });
-
 
             modelBuilder.Entity<CustomField>(e =>
             {
                 e.ToTable("CustomFields");
+                e.HasKey(field => field.Id);
 
-                e.HasKey(cf => cf.Id);
-
-                e.Property(cf => cf.Name)
+                e.Property(field => field.Name)
                     .IsRequired()
                     .HasMaxLength(100);
 
-                e.Property(cf => cf.DataType)
+                e.Property(field => field.DataType)
                     .HasConversion<int>()
                     .IsRequired();
 
-                e.Property(cf => cf.IsRequired)
+                e.Property(field => field.IsRequired)
                     .IsRequired();
 
-                // Project 1:M CustomField
-                e.HasOne(cf => cf.Project)
-                    .WithMany(p => p.CustomFields)
-                    .HasForeignKey(cf => cf.ProjectId)
+                e.HasOne(field => field.Project)
+                    .WithMany(project => project.CustomFields)
+                    .HasForeignKey(field => field.ProjectId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Cascade);
 
-                e.HasIndex(cf => new { cf.ProjectId, cf.Name })
-                    .IsUnique();
+                e.HasIndex(field => new
+                {
+                    field.ProjectId,
+                    field.Name
+                }).IsUnique();
             });
 
             modelBuilder.Entity<TaskCustomFieldValue>(e =>
             {
                 e.ToTable("TaskCustomFieldValues");
+                e.HasKey(value => value.Id);
 
-                e.HasKey(v => v.Id);
-
-                e.Property(v => v.Value)
+                e.Property(value => value.Value)
                     .HasMaxLength(4000);
 
-                // Task relationship
-                e.HasOne(v => v.Task)
-                    .WithMany(t => t.customFieldValues)
-                    .HasForeignKey(v => v.TaskId)
+                e.HasOne(value => value.Task)
+                    .WithMany(task => task.customFieldValues)
+                    .HasForeignKey(value => value.TaskId)
                     .OnDelete(DeleteBehavior.Cascade);
 
-                // CustomField relationship
-                e.HasOne(v => v.CustomField)
-                    .WithMany(cf => cf.TaskCustomFieldValues)
-                    .HasForeignKey(v => v.CustomFieldId)
+                e.HasOne(value => value.CustomField)
+                    .WithMany(field => field.TaskCustomFieldValues)
+                    .HasForeignKey(value => value.CustomFieldId)
                     .OnDelete(DeleteBehavior.Restrict);
 
-                // Each task has only one value per custom field
-                e.HasIndex(v => new { v.TaskId, v.CustomFieldId })
-                    .IsUnique();
+                e.HasIndex(value => new
+                {
+                    value.TaskId,
+                    value.CustomFieldId
+                }).IsUnique();
             });
+
             modelBuilder.Entity<Comments>(e =>
             {
                 e.ToTable("Comments");
+                e.HasKey(comment => comment.Id);
 
-                e.HasKey(c => c.Id);
-
-                e.Property(c => c.Content)
+                e.Property(comment => comment.Content)
                     .IsRequired()
                     .HasMaxLength(4000);
 
-                e.Property(c => c.CreatedAt)
+                e.Property(comment => comment.CreatedAt)
                     .IsRequired();
 
-                // Task 1:M Comments
-                e.HasOne(c => c.Task)
-                    .WithMany(t => t.comments)
-                    .HasForeignKey(c => c.TaskId)
+                e.HasOne(comment => comment.Task)
+                    .WithMany(task => task.comments)
+                    .HasForeignKey(comment => comment.TaskId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Cascade);
-                e.HasIndex(c => c.TaskId);
-                // User 1:M Comments
-                e.HasOne(c => c.User)
-                    .WithMany(u => u.comments)
-                    .HasForeignKey(c => c.UserId)
+
+                e.HasIndex(comment => comment.TaskId);
+
+                e.HasOne(comment => comment.User)
+                    .WithMany(user => user.comments)
+                    .HasForeignKey(comment => comment.UserId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Restrict);
-                e.HasIndex(c => c.UserId);
-
             });
 
             modelBuilder.Entity<Team>(e =>
             {
                 e.ToTable("Teams");
+                e.HasKey(team => team.Id);
 
-                e.HasKey(t => t.Id);
-
-                e.Property(t => t.Name)
+                e.Property(team => team.Name)
                     .IsRequired()
                     .HasMaxLength(100);
 
-                e.Property(t => t.Description)
+                e.Property(team => team.Description)
                     .HasMaxLength(500);
 
-                e.Property(t => t.CreatedAt)
+                e.Property(team => team.CreatedAt)
                     .IsRequired();
 
-                // Workspace 1:M Teams
-                e.HasOne(t => t.Workspace)
-                    .WithMany(w => w.Teams)
-                    .HasForeignKey(t => t.WorkspaceId)
+                e.HasOne(team => team.Workspace)
+                    .WithMany(workspace => workspace.Teams)
+                    .HasForeignKey(team => team.WorkspaceId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Cascade);
 
-                // Prevent duplicate team names inside the same workspace
-                e.HasIndex(t => new { t.WorkspaceId, t.Name })
-                    .IsUnique();
+                e.HasIndex(team => new
+                {
+                    team.WorkspaceId,
+                    team.Name
+                }).IsUnique();
             });
+
             modelBuilder.Entity<TeamMember>(e =>
             {
                 e.ToTable("TeamMembers");
+                e.HasKey(teamMember => new
+                {
+                    teamMember.TeamId,
+                    teamMember.UserId
+                });
 
-                // Composite Primary Key
-                e.HasKey(tm => new { tm.TeamId, tm.UserId });
-
-                e.Property(tm => tm.JoinedAt)
+                e.Property(teamMember => teamMember.JoinedAt)
                     .IsRequired();
 
-                // Team 1:M TeamMembers
-                e.HasOne(tm => tm.Team)
-                    .WithMany(t => t.TeamMembers)
-                    .HasForeignKey(tm => tm.TeamId)
+                e.HasOne(teamMember => teamMember.Team)
+                    .WithMany(team => team.TeamMembers)
+                    .HasForeignKey(teamMember => teamMember.TeamId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Cascade);
 
-                // User 1:M TeamMembers
-                e.HasOne(tm => tm.User)
-                    .WithMany(u => u.TeamMemberships)
-                    .HasForeignKey(tm => tm.UserId)
+                e.HasOne(teamMember => teamMember.User)
+                    .WithMany(user => user.TeamMemberships)
+                    .HasForeignKey(teamMember => teamMember.UserId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Restrict);
             });
@@ -506,145 +515,198 @@ namespace TaskFlow_Project_Managment_System.Context
             modelBuilder.Entity<ActivityLog>(e =>
             {
                 e.ToTable("ActivityLogs");
+                e.HasKey(activity => activity.Id);
 
-                e.HasKey(a => a.Id);
-
-                e.Property(a => a.ActorType)
+                e.Property(activity => activity.ActorType)
                     .HasConversion<int>()
                     .IsRequired();
 
-                e.Property(a => a.EntityType)
+                e.Property(activity => activity.EntityType)
                     .HasConversion<int>()
                     .IsRequired();
 
-                e.Property(a => a.ActionType)
+                e.Property(activity => activity.ActionType)
                     .HasConversion<int>()
                     .IsRequired();
 
-                e.Property(a => a.ActorName)
+                e.Property(activity => activity.ActorName)
                     .HasMaxLength(100);
 
-                e.Property(a => a.Description)
+                e.Property(activity => activity.Description)
                     .IsRequired()
                     .HasMaxLength(1000);
 
-                e.Property(a => a.OldValues);
+                e.Property(activity => activity.OldValues);
+                e.Property(activity => activity.NewValues);
 
-                e.Property(a => a.NewValues);
-
-                e.Property(a => a.CreatedAt)
+                e.Property(activity => activity.CreatedAt)
                     .IsRequired();
 
-                // Workspace 1:M ActivityLogs (optional)
-                e.HasOne(a => a.Workspace)
-                    .WithMany(w => w.ActivityLogs)
-                    .HasForeignKey(a => a.WorkspaceId)
+                e.HasOne(activity => activity.Workspace)
+                    .WithMany(workspace => workspace.ActivityLogs)
+                    .HasForeignKey(activity => activity.WorkspaceId)
                     .IsRequired(false)
                     .OnDelete(DeleteBehavior.SetNull);
 
-                // User 1:M ActivityLogs (optional actor)
-                e.HasOne(a => a.User)
-                    .WithMany(u => u.ActivityLogs)
-                    .HasForeignKey(a => a.UserId)
+                e.HasOne(activity => activity.User)
+                    .WithMany(user => user.ActivityLogs)
+                    .HasForeignKey(activity => activity.UserId)
                     .IsRequired(false)
                     .OnDelete(DeleteBehavior.SetNull);
 
-                // Activity history indexes
-                e.HasIndex(a => new { a.WorkspaceId, a.CreatedAt });
+                e.HasIndex(activity => new
+                {
+                    activity.WorkspaceId,
+                    activity.CreatedAt
+                });
 
-                e.HasIndex(a => new { a.UserId, a.CreatedAt });
+                e.HasIndex(activity => new
+                {
+                    activity.UserId,
+                    activity.CreatedAt
+                });
 
-                e.HasIndex(a => new { a.EntityType, a.EntityId });
+                e.HasIndex(activity => new
+                {
+                    activity.EntityType,
+                    activity.EntityId
+                });
 
-                e.HasIndex(a => new { a.ActionType, a.CreatedAt });
+                e.HasIndex(activity => new
+                {
+                    activity.ActionType,
+                    activity.CreatedAt
+                });
             });
-
 
             modelBuilder.Entity<Attachment>(e =>
             {
-
                 e.ToTable("Attachments");
+                e.HasKey(attachment => attachment.Id);
 
-                e.HasKey(a => a.Id);
-
-                e.Property(a => a.FileName)
+                e.Property(attachment => attachment.FileName)
                     .IsRequired()
                     .HasMaxLength(255);
 
-                e.Property(a => a.StoredFileName)
+                e.Property(attachment => attachment.StoredFileName)
                     .IsRequired()
                     .HasMaxLength(255);
 
-                e.Property(a => a.StorageKey)
+                e.Property(attachment => attachment.StorageKey)
                     .IsRequired()
                     .HasMaxLength(1000);
 
-                e.Property(a => a.ContentType)
+                e.Property(attachment => attachment.ContentType)
                     .IsRequired()
                     .HasMaxLength(150);
 
-                e.Property(a => a.FileSize)
+                e.Property(attachment => attachment.FileSize)
                     .IsRequired();
 
-                e.Property(a => a.UploadedAt)
+                e.Property(attachment => attachment.UploadedAt)
                     .IsRequired();
 
-                // Task 1:M Attachments
-                e.HasOne(a => a.Task)
-                    .WithMany(t => t.Attachments)
-                    .HasForeignKey(a => a.TaskId)
+                e.HasOne(attachment => attachment.Task)
+                    .WithMany(task => task.Attachments)
+                    .HasForeignKey(attachment => attachment.TaskId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Cascade);
 
-                // User 1:M UploadedAttachments
-                e.HasOne(a => a.UploadedByUser)
-                    .WithMany(u => u.UploadedAttachments)
-                    .HasForeignKey(a => a.UploadedByUserId)
+                e.HasOne(attachment => attachment.UploadedByUser)
+                    .WithMany(user => user.UploadedAttachments)
+                    .HasForeignKey(attachment => attachment.UploadedByUserId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Restrict);
 
-                e.HasIndex(a => a.TaskId);
+                e.HasIndex(attachment => attachment.TaskId);
+                e.HasIndex(attachment => attachment.UploadedByUserId);
 
-                e.HasIndex(a => a.UploadedByUserId);
-
-                e.HasIndex(a => a.StoredFileName)
+                e.HasIndex(attachment => attachment.StoredFileName)
                     .IsUnique();
             });
 
             modelBuilder.Entity<CommentReply>(e =>
             {
                 e.ToTable("CommentReplies");
+                e.HasKey(reply => reply.Id);
 
-                e.HasKey(r => r.Id);
-
-                e.Property(r => r.Content)
+                e.Property(reply => reply.Content)
                     .IsRequired()
                     .HasMaxLength(4000);
 
-                e.Property(r => r.CreatedAt)
+                e.Property(reply => reply.CreatedAt)
                     .IsRequired();
 
-                // Comment 1:M Replies
-                e.HasOne(r => r.Comment)
-                    .WithMany(c => c.Replies)
-                    .HasForeignKey(r => r.CommentId)
+                e.HasOne(reply => reply.Comment)
+                    .WithMany(comment => comment.Replies)
+                    .HasForeignKey(reply => reply.CommentId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Cascade);
 
-                // User 1:M CommentReplies
-                e.HasOne(r => r.User)
-                    .WithMany(u => u.CommentReplies)
-                    .HasForeignKey(r => r.UserId)
+                e.HasOne(reply => reply.User)
+                    .WithMany(user => user.CommentReplies)
+                    .HasForeignKey(reply => reply.UserId)
                     .IsRequired()
                     .OnDelete(DeleteBehavior.Restrict);
 
-                e.HasIndex(r => r.CommentId);
-
-                e.HasIndex(r => r.UserId);
+                e.HasIndex(reply => reply.CommentId);
+                e.HasIndex(reply => reply.UserId);
             });
 
+            modelBuilder.Entity<WorkspaceInvitation>(e =>
+            {
+                e.ToTable("WorkspaceInvitations");
+                e.HasKey(invitation => invitation.Id);
 
+                e.HasOne(invitation => invitation.WorkSpace)
+                    .WithMany(workspace => workspace.Invitations)
+                    .HasForeignKey(invitation => invitation.WorkspaceId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                e.HasOne(invitation => invitation.InvitedByUser)
+                    .WithMany()
+                    .HasForeignKey(invitation => invitation.InvitedByUserId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<Notification>(e =>
+            {
+                e.ToTable("Notifications");
+                e.HasKey(notification => notification.Id);
+
+                e.Property(notification => notification.Title)
+                    .IsRequired()
+                    .HasMaxLength(150);
+
+                e.Property(notification => notification.Message)
+                    .IsRequired()
+                    .HasMaxLength(1000);
+
+                e.Property(notification => notification.Type)
+                    .IsRequired()
+                    .HasMaxLength(50);
+
+                e.Property(notification => notification.RelatedUrl)
+                    .HasMaxLength(500);
+
+                e.Property(notification => notification.IsRead)
+                    .IsRequired();
+
+                e.Property(notification => notification.CreatedAt)
+                    .IsRequired();
+
+                e.HasOne(notification => notification.User)
+                    .WithMany()
+                    .HasForeignKey(notification => notification.UserId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                e.HasOne(notification => notification.WorkSpace)
+                    .WithMany()
+                    .HasForeignKey(notification => notification.WorkspaceId)
+                    .IsRequired(false)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
         }
-
     }
 }

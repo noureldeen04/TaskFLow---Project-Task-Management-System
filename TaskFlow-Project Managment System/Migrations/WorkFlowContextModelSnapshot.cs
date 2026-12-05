@@ -541,6 +541,54 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.ToTable("Labels", (string)null);
                 });
 
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Notification", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("RelatedUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.ToTable("Notifications", (string)null);
+                });
+
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.ProjectPermissionSettings", b =>
                 {
                     b.Property<int>("ProjectId")
@@ -924,6 +972,42 @@ namespace TaskFlow_Project_Managment_System.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.WorkspaceInvitation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<int>("InvitedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvitedByUserId");
+
+                    b.HasIndex("WorkspaceId");
+
+                    b.ToTable("WorkspaceInvitations", (string)null);
+                });
+
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.ActivityLog", b =>
                 {
                     b.HasOne("TaskFlow_Project_Managment_System.Models.User", "User")
@@ -1076,6 +1160,24 @@ namespace TaskFlow_Project_Managment_System.Migrations
                         .IsRequired();
 
                     b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Notification", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.WorkSpace", "WorkSpace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("User");
+
+                    b.Navigation("WorkSpace");
                 });
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.ProjectPermissionSettings", b =>
@@ -1232,6 +1334,25 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("Owner");
                 });
 
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.WorkspaceInvitation", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.User", "InvitedByUser")
+                        .WithMany()
+                        .HasForeignKey("InvitedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.WorkSpace", "WorkSpace")
+                        .WithMany("Invitations")
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("InvitedByUser");
+
+                    b.Navigation("WorkSpace");
+                });
+
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.AllTask", b =>
                 {
                     b.Navigation("Attachments");
@@ -1316,6 +1437,8 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("ActivityLogs");
 
                     b.Navigation("Attachments");
+
+                    b.Navigation("Invitations");
 
                     b.Navigation("Members");
 

@@ -1,0 +1,153 @@
+﻿@model List<TaskFlow_Project_Managment_System.Models.WorkSpace>
+
+@{
+    ViewData["Title"] = "Workspaces";
+}
+
+<section class="workspace-page">
+    <header class="workspace-page__header">
+        <div>
+            <h1>Workspaces</h1>
+            <p>Manage your workspaces and teams.</p>
+        </div>
+
+        <button type="button"
+                class="btn tf-btn-primary"
+                onclick="document.getElementById('createWorkspaceDialog').showModal()">
+            + Create New Workspace
+        </button>
+    </header>
+
+    @if (TempData["WorkspaceError"] is string workspaceError)
+    {
+        <div class="workspace-message workspace-message--error" role="alert">
+            @workspaceError
+        </div>
+    }
+
+    <dialog id="createWorkspaceDialog"
+            class="workspace-form-dialog"
+            aria-labelledby="createWorkspaceTitle">
+        <h2 id="createWorkspaceTitle">Create Workspace</h2>
+
+        <form asp-controller="WorkSpace"
+              asp-action="Create"
+              method="post">
+            @Html.AntiForgeryToken()
+
+            <div class="mb-3">
+                <label for="newWorkspaceName" class="form-label">Workspace name</label>
+                <input id="newWorkspaceName"
+                       name="Name"
+                       type="text"
+                       class="form-control tf-form-control"
+                       maxlength="100"
+                       required />
+            </div>
+
+            <div class="mb-3">
+                <label for="newWorkspaceDescription" class="form-label">Description</label>
+                <textarea id="newWorkspaceDescription"
+                          name="Description"
+                          class="form-control tf-form-control"
+                          maxlength="500"
+                          rows="3"></textarea>
+            </div>
+
+            <div class="workspace-form-card__actions">
+                <button type="button"
+                        class="btn tf-btn-outline"
+                        onclick="document.getElementById('createWorkspaceDialog').close()">
+                    Cancel
+                </button>
+
+                <button type="submit" class="btn tf-btn-primary">
+                    Create Workspace
+                </button>
+            </div>
+        </form>
+    </dialog>
+
+    @if (Model.Count == 0)
+    {
+        <div class="workspace-empty-state">
+            <h2>No Workspaces yet</h2>
+            <p>Create a Workspace to organize its teams, members, and projects.</p>
+        </div>
+    }
+    else
+    {
+        <div class="workspace-list">
+            @foreach (var workspace in Model)
+            {
+                <article class="workspace-card">
+                    <div class="workspace-card__header">
+                        <h2>@workspace.Name</h2>
+
+                        <button type="button"
+                                class="btn btn-outline-danger workspace-btn-delete workspace-icon-button"
+                                aria-label="Delete @workspace.Name"
+                                title="Delete workspace"
+                                onclick="document.getElementById('deleteWorkspaceDialog-@workspace.Id').showModal()">
+                            <i class="bi bi-trash" aria-hidden="true"></i>
+                        </button>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(workspace.Description))
+                    {
+                        <p>@workspace.Description</p>
+                    }
+
+                    <div class="workspace-card__counts">
+                        <span>@workspace.Teams.Count Teams</span>
+                        <span>@workspace.Projects.Count Projects</span>
+                    </div>
+
+                    <small>
+                        Created @workspace.CreatedAt.ToString("dd MMM yyyy")
+                    </small>
+
+                    <a asp-action="Details"
+                       asp-route-id="@workspace.Id"
+                       class="btn btn-outline-primary">
+                        View Workspace
+                    </a>
+
+                    <dialog id="deleteWorkspaceDialog-@workspace.Id"
+                            class="workspace-delete-dialog">
+                        <h2>Delete Workspace?</h2>
+
+                        <p>
+                            Are you sure you want to delete
+                            <strong>@workspace.Name</strong>?
+                        </p>
+
+                        <p class="text-danger">
+                            Its teams, projects, tasks, and related data will also be deleted.
+                        </p>
+
+                        <div class="workspace-form-card__actions">
+                            <button type="button"
+                                    class="btn tf-btn-outline"
+                                    onclick="document.getElementById('deleteWorkspaceDialog-@workspace.Id').close()">
+                                Cancel
+                            </button>
+
+                            <form asp-controller="WorkSpace"
+                                  asp-action="DeleteConfirmed"
+                                  method="post">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@workspace.Id" />
+
+                                <button type="submit"
+                                        class="btn btn-outline-danger workspace-btn-delete">
+                                    Delete Workspace
+                                </button>
+                            </form>
+                        </div>
+                    </dialog>
+                </article>
+            }
+        </div>
+    }
+</section>

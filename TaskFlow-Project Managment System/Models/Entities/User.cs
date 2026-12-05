@@ -13,24 +13,34 @@ namespace TaskFlow_Project_Managment_System.Models
         public int? WorkspaceId { get; set; }
         public WorkSpace? workSpaces { get; set; }
 
+        public ICollection<WorkSpace> OwnedWorkspaces { get; set; }
+            = new List<WorkSpace>();
 
+        public ICollection<Project> CreatedProjects { get; set; }
+            = new List<Project>();
 
-        public ICollection<WorkSpace?> OwnedWorkspaces { get; set; } = new List<WorkSpace>();   // "owns"
-        public ICollection<Project> CreatedProjects { get; set; } = new List<Project>();       // "creates"
-        public ICollection<AllTask> CreatedTasks { get; set; } = new List<AllTask>();        // "creates"
-        public ICollection<TaskAssignee> TaskAssignments { get; set; } = new List<TaskAssignee>();       // "assigned_to"
-        public ICollection<Comments> comments { get; set; } = new List<Comments>();
-        public ICollection<TeamMember> TeamMemberships { get; set; } = new List<TeamMember>();
+        public ICollection<AllTask> CreatedTasks { get; set; }
+            = new List<AllTask>();
 
-        public WorkspaceRole WorkspaceRole { get; set; }= WorkspaceRole.Member;
+        public ICollection<TaskAssignee> TaskAssignments { get; set; }
+            = new List<TaskAssignee>();
 
-        public ICollection<Attachment> UploadedAttachments { get; set; }= new List<Attachment>();
+        public ICollection<Comments> comments { get; set; }
+            = new List<Comments>();
 
-        public ICollection<CommentReply> CommentReplies { get; set; }= new List<CommentReply>();
+        public ICollection<TeamMember> TeamMemberships { get; set; }
+            = new List<TeamMember>();
 
-        public ICollection<ActivityLog> ActivityLogs { get; set; }= new List<ActivityLog>();
+        public WorkspaceRole WorkspaceRole { get; set; }
+            = WorkspaceRole.Member;
 
+        public ICollection<Attachment> UploadedAttachments { get; set; }
+            = new List<Attachment>();
 
+        public ICollection<CommentReply> CommentReplies { get; set; }
+            = new List<CommentReply>();
+
+        public ICollection<ActivityLog> ActivityLogs { get; set; }
+            = new List<ActivityLog>();
     }
-
 }
