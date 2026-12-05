@@ -39,18 +39,10 @@ namespace TaskFlow_Project_Managment_System.Context
         public DbSet<Comments> Comments { get; set; }
         public DbSet<Notification> Notifications { get; set; }
 
-        protected override void OnConfiguring(
-            DbContextOptionsBuilder optionsBuilder)
-        {
-            if (!optionsBuilder.IsConfigured)
-            {
-                optionsBuilder.UseSqlServer(
-                  //"Server=.;Database=TaskFlow_Local;Trusted_Connection=True;TrustServerCertificate=True;");
-            }
-        }
-
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
+            base.OnModelCreating(modelBuilder);
+
             modelBuilder.Entity<IdentityUserLogin<int>>(entity =>
             {
                 entity.Property(login => login.LoginProvider).HasMaxLength(128);
@@ -63,9 +55,8 @@ namespace TaskFlow_Project_Managment_System.Context
                 entity.Property(token => token.Name).HasMaxLength(128);
             });
 
-
-
-
+            modelBuilder.Entity<User>(e =>
+            {
                 e.ToTable("AspNetUsers");
                 e.HasKey(u => u.Id);
                 e.HasIndex(u => u.Email).IsUnique();

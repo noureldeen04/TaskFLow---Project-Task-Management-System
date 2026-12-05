@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using TaskFlow_Project_Managment_System.Context;
 using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 using TaskFlow_Project_Managment_System.Services;
@@ -15,7 +17,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         private readonly ILogger<ProjectController> _logger;
         private readonly UserManager<User> _userManager;
 
-        public ProjectController(ProjectBL projects, ILogger<ProjectController> logger, UserManager<User> userManager)
+        public ProjectController(ProjectBL projects, WorkFlowContext context, ILogger<ProjectController> logger, UserManager<User> userManager)
         {
             _projects = projects;
             _context = context;
@@ -424,9 +426,6 @@ namespace TaskFlow_Project_Managment_System.Controllers
             {
                 model.Workspaces = await _projects.GetWorkspaceChoicesAsync();
 
-                // Keep this only if the Project Create view
-                // still uses the Users collection.
-                model.Users = await _projects.GetUserChoicesAsync();
             }
             catch (Exception exception)
             {
@@ -440,7 +439,6 @@ namespace TaskFlow_Project_Managment_System.Controllers
                     "Workspace options could not be loaded. Check the database connection and try again.");
 
                 model.Workspaces = [];
-                model.Users = [];
             }
         }
 

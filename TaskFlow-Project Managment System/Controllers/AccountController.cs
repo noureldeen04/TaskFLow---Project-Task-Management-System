@@ -35,9 +35,10 @@ public sealed class AccountController(
     private static readonly TimeSpan ConfirmationResendCooldown = TimeSpan.FromMinutes(2);
 
     [HttpGet]
-    public IActionResult Register(string? invitationToken = null)
+    public async Task<IActionResult> Register(string? invitationToken = null)
     {
-        if (User.Identity?.IsAuthenticated == true) return RedirectToAction("Index", "Home");
+        if (User.Identity?.IsAuthenticated == true)
+            return await RedirectAuthenticatedUserAsync();
         // Keep accepting legacy invitation URLs while workspace joining moves to its own flow.
         _ = invitationToken;
         return View(new RegisterViewModel());
@@ -133,7 +134,7 @@ public sealed class AccountController(
             }
         }
 
-        ViewBag.StatusMessage = "Your request was received. If this address belongs to an unconfirmed account and email delivery is configured, TaskFlow will send a confirmation link. You can retry after a short wait if it does not arrive.";
+        ViewBag.StatusMessage = "Your request was received. If this address belongs to an unconfirmed account, TaskFlow may send a confirmation link, but we cannot confirm that it reached your inbox. If it does not arrive, you can request another after a short wait.";
         return View("RegistrationPending", model);
     }
 
@@ -163,13 +164,15 @@ public sealed class AccountController(
             return View("WorkspaceSetupFailed");
         }
 
-        return View("EmailConfirmed");
+        TempData["StatusMessage"] = "Your email has been confirmed. You can sign in now.";
+        return RedirectToAction(nameof(Login));
     }
 
     [HttpGet]
-    public IActionResult Login(string? returnUrl = null)
+    public async Task<IActionResult> Login(string? returnUrl = null)
     {
-        if (User.Identity?.IsAuthenticated == true) return RedirectToAction("Index", "Home");
+        if (User.Identity?.IsAuthenticated == true)
+            return await RedirectAuthenticatedUserAsync(returnUrl);
         return View(new LoginViewModel { ReturnUrl = returnUrl });
     }
 
@@ -199,8 +202,7 @@ public sealed class AccountController(
         }
         if (result.Succeeded)
         {
-            if (Url.IsLocalUrl(model.ReturnUrl)) return Redirect(model.ReturnUrl!);
-            return RedirectToAction("Index", "Home");
+            return RedirectToUserDestination(user, model.ReturnUrl);
         }
 
         ModelState.AddModelError(string.Empty, "Invalid sign-in attempt. If needed, use password setup to regain access.");
@@ -337,6 +339,37 @@ public sealed class AccountController(
     private IActionResult RegistrationPending(string email)
     {
         return View("RegistrationPending", new ResendConfirmationViewModel { Email = email });
+    }
+
+    private async Task<IActionResult> RedirectAuthenticatedUserAsync(string? returnUrl = null)
+    {
+        var user = await userManager.GetUserAsync(User);
+        if (user is null)
+        {
+            await signInManager.SignOutAsync();
+            return RedirectToAction(nameof(Login));
+        }
+
+        return RedirectToUserDestination(user, returnUrl);
+    }
+
+    private IActionResult RedirectToUserDestination(User user, string? returnUrl = null)
+    {
+        if (IsSafeReturnUrl(returnUrl)) return LocalRedirect(returnUrl!);
+
+        return user.WorkspaceId is int workspaceId
+            ? RedirectToAction("Details", "WorkSpace", new { id = workspaceId })
+            : RedirectToAction("Create", "WorkSpace");
+    }
+
+    private bool IsSafeReturnUrl(string? returnUrl)
+    {
+        if (!Url.IsLocalUrl(returnUrl)) return false;
+
+        var path = new Uri(new Uri("http://localhost"), returnUrl!).AbsolutePath;
+        return !string.Equals(path, Url.Action(nameof(Login)), StringComparison.OrdinalIgnoreCase) &&
+               !string.Equals(path, Url.Action(nameof(Register)), StringComparison.OrdinalIgnoreCase) &&
+               !string.Equals(path, Url.Action(nameof(Logout)), StringComparison.OrdinalIgnoreCase);
     }
 
     private bool TryAcquireConfirmationSend(string email)

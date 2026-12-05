@@ -1,0 +1,31 @@
+@model TaskFlow_Project_Managment_System.Controllers.DevelopmentSmtpTestViewModel
+@{
+    Layout = null;
+    ViewData["Title"] = "Development SMTP Test";
+}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"]</title>
+</head>
+<body>
+    <main>
+        <h1>Development SMTP test</h1>
+        <p>This page is available only from a loopback address in Development. It attempts at most one message per app process.</p>
+        @if (ViewBag.StatusMessage is not null)
+        {
+            <p role="status">@ViewBag.StatusMessage</p>
+        }
+        <form method="post" action="/_dev/smtp-test">
+            @Html.AntiForgeryToken()
+            <div asp-validation-summary="All"></div>
+            <label asp-for="Recipient">Test recipient</label>
+            <input asp-for="Recipient" type="email" autocomplete="email" required />
+            <span asp-validation-for="Recipient"></span>
+            <button type="submit">Send one test email</button>
+        </form>
+    </main>
+</body>
+</html>

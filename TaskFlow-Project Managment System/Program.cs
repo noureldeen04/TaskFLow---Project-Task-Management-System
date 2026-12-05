@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Options;
 using TaskFlow_Project_Managment_System.Context;
 using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Services;
@@ -17,7 +18,10 @@ namespace TaskFlow_Project_Managment_System
             builder.Services.AddControllersWithViews();
             builder.Services.AddMemoryCache();
             builder.Services.AddSignalR();
-            builder.Services.AddDbContext<WorkFlowContext>();
+            var defaultConnection = builder.Configuration.GetConnectionString("DefaultConnection")
+                ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
+            builder.Services.AddDbContext<WorkFlowContext>(options =>
+                options.UseSqlServer(defaultConnection));
 
             var configuredKeyPath = builder.Configuration["DataProtection:KeysPath"];
             if (string.IsNullOrWhiteSpace(configuredKeyPath))
@@ -70,7 +74,10 @@ namespace TaskFlow_Project_Managment_System
                 options.SlidingExpiration = true;
             });
 
-            builder.Services.Configure<SmtpEmailOptions>(builder.Configuration.GetSection("Smtp"));
+            builder.Services.AddSingleton<IValidateOptions<SmtpEmailOptions>, SmtpEmailOptionsValidator>();
+            builder.Services.AddOptions<SmtpEmailOptions>()
+                .BindConfiguration("Smtp")
+                .ValidateOnStart();
             builder.Services.AddTransient<IAccountEmailSender, SmtpAccountEmailSender>();
 
             builder.Services.AddScoped<ProjectBL>();

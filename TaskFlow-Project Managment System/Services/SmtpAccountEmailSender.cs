@@ -92,18 +92,8 @@ public sealed class SmtpAccountEmailSender(
 
     private void ValidateConfiguration()
     {
-        if (string.IsNullOrWhiteSpace(_options.Host))
-            throw new InvalidOperationException("Configure Smtp:Host before sending account email.");
-        if (_options.Port is < 1 or > 65535)
-            throw new InvalidOperationException("Configure Smtp:Port as a valid TCP port.");
-        if (!_options.EnableSsl)
-            throw new InvalidOperationException("Account email requires TLS. Configure Smtp:EnableSsl=true and use a provider endpoint that supports STARTTLS.");
-        if (string.IsNullOrWhiteSpace(_options.FromAddress))
-            throw new InvalidOperationException("Configure Smtp:FromAddress with an address authorized by the SMTP provider.");
-
-        var hasUsername = !string.IsNullOrWhiteSpace(_options.Username);
-        var hasPassword = !string.IsNullOrEmpty(_options.Password);
-        if (hasUsername != hasPassword)
-            throw new InvalidOperationException("Configure both Smtp:Username and Smtp:Password, or leave both unset for an unauthenticated relay.");
+        var failures = _options.Validate();
+        if (failures.Count > 0)
+            throw new InvalidOperationException(string.Join(" ", failures));
     }
 }

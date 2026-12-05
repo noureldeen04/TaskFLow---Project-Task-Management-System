@@ -6,6 +6,10 @@
     <div class="auth-eyebrow">Welcome back</div>
     <h1>Sign in to TaskFlow</h1>
     <p class="auth-subtitle mb-4">Enter your account details to continue.</p>
+    @if (TempData["StatusMessage"] is string statusMessage)
+    {
+        <p class="alert alert-success" role="status">@statusMessage</p>
+    }
     <form asp-action="Login" method="post">
         <div asp-validation-summary="ModelOnly" class="text-danger"></div>
         <input asp-for="ReturnUrl" type="hidden" />
