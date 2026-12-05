@@ -73,16 +73,6 @@
         <div class="tf-nav-group">
             @await Component.InvokeAsync("WorkspaceSwitcher")
 
-            <a asp-controller="Home"
-               asp-action="Index"
-               asp-route-workspaceId="@selectedWorkspaceId"
-               class="tf-nav-link @(IsActive("Home", "Index") ? "active" : "")"
-               aria-current="@(IsActive("Home", "Index") ? "page" : null)"
-               title="Overview">
-                <i class="bi bi-grid-1x2" aria-hidden="true"></i>
-                <span>Overview</span>
-            </a>
-
             <a asp-controller="WorkSpace"
                asp-action="Index"
                class="tf-nav-link @(IsActive("WorkSpace", "Index") ? "active" : "")"
