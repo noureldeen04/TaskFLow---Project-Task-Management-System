@@ -6,6 +6,7 @@ public sealed class SmtpEmailOptions
     public int Port { get; set; } = 587;
     public bool EnableSsl { get; set; } = true;
     public string FromAddress { get; set; } = string.Empty;
+    public string FromDisplayName { get; set; } = "TaskFlow";
     public string? Username { get; set; }
     public string? Password { get; set; }
 }

@@ -2,12 +2,14 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using TaskFlow_Project_Managment_System.Context;
 using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Models.Enums;
@@ -22,12 +24,15 @@ public sealed class AccountController(
     WorkFlowContext db,
     IDataProtectionProvider protectionProvider,
     IAccountEmailSender emailSender,
-    ILogger<AccountController> logger) : Controller
+    ILogger<AccountController> logger,
+    IMemoryCache resendCache,
+    IConfiguration configuration) : Controller
 {
     private readonly IDataProtector _setupProtector = protectionProvider.CreateProtector("TaskFlow.AccountSetup.v1");
     private readonly IDataProtector _invitationProtector = protectionProvider.CreateProtector("TaskFlow.WorkspaceInvitation.v1");
     private static readonly TimeSpan SetupLifetime = TimeSpan.FromDays(3);
     private static readonly TimeSpan InvitationLifetime = TimeSpan.FromDays(7);
+    private static readonly TimeSpan ConfirmationResendCooldown = TimeSpan.FromMinutes(2);
 
     [HttpGet]
     public IActionResult Register(string? invitationToken = null)
@@ -41,18 +46,15 @@ public sealed class AccountController(
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Register(RegisterViewModel model)
     {
-        model.Email = model.Email.Trim();
-        model.FullName = model.FullName.Trim();
+        model.Email = model.Email?.Trim() ?? string.Empty;
+        model.FullName = model.FullName?.Trim() ?? string.Empty;
 
         if (!ModelState.IsValid) return View(model);
 
         // Check the stored email as well as Identity's normalized-email validator. Older users may
         // not have NormalizedEmail populated yet.
         if (await FindUserByEmailAsync(model.Email) is not null)
-        {
-            ViewBag.StatusMessage = "If registration can proceed, a confirmation message will be sent to that address.";
-            return View("RegistrationPending");
-        }
+            return RegistrationPending(model.Email);
 
         var user = new User
         {
@@ -62,9 +64,23 @@ public sealed class AccountController(
             EmailConfirmed = false,
             WorkspaceRole = WorkspaceRole.Member
         };
-        var createResult = await userManager.CreateAsync(user, model.Password);
+        IdentityResult createResult;
+        try
+        {
+            createResult = await userManager.CreateAsync(user, model.Password);
+        }
+        catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception))
+        {
+            // A parallel registration may have inserted the same normalized username after
+            // the email lookup. Return the same neutral response used for existing accounts.
+            return RegistrationPending(model.Email);
+        }
+
         if (!createResult.Succeeded)
         {
+            if (createResult.Errors.Any(error => error.Code is "DuplicateEmail" or "DuplicateUserName"))
+                return RegistrationPending(model.Email);
+
             foreach (var error in createResult.Errors) ModelState.AddModelError(string.Empty, error.Description);
             return View(model);
         }
@@ -72,17 +88,53 @@ public sealed class AccountController(
         // New accounts remain outside every workspace until the separate workspace workflow runs.
         var setup = new AccountSetup(user.Email!, null, null, DateTimeOffset.UtcNow.Add(SetupLifetime));
         var setupToken = Protect(_setupProtector, setup);
-        try
+        if (TryAcquireConfirmationSend(user.Email!))
         {
-            await SendConfirmationAsync(user, setupToken);
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "Unable to send account confirmation email for user {UserId}.", user.Id);
+            try
+            {
+                await SendConfirmationAsync(user, setupToken);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(
+                    "Confirmation email was not accepted for user {UserId}. Failure type: {FailureType}.",
+                    user.Id,
+                    exception.GetType().Name);
+            }
         }
 
-        ViewBag.StatusMessage = "If registration can proceed, a confirmation message will be sent to that address.";
-        return View("RegistrationPending");
+        return RegistrationPending(model.Email);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResendConfirmation(ResendConfirmationViewModel model)
+    {
+        model.Email = model.Email?.Trim() ?? string.Empty;
+        if (!ModelState.IsValid) return View("RegistrationPending", model);
+
+        if (TryAcquireConfirmationSend(model.Email))
+        {
+            try
+            {
+                var user = await FindUserByEmailAsync(model.Email);
+                if (user is not null && !user.EmailConfirmed && !string.IsNullOrWhiteSpace(user.Email))
+                {
+                    var setup = new AccountSetup(
+                        user.Email,
+                        null,
+                        null,
+                        DateTimeOffset.UtcNow.Add(SetupLifetime));
+                    await SendConfirmationAsync(user, Protect(_setupProtector, setup));
+                }
+            }
+            catch (Exception exception)
+            {
+                logger.LogError("Confirmation resend failed. Failure type: {FailureType}.", exception.GetType().Name);
+            }
+        }
+
+        ViewBag.StatusMessage = "Your request was received. If this address belongs to an unconfirmed account and email delivery is configured, TaskFlow will send a confirmation link. You can retry after a short wait if it does not arrive.";
+        return View("RegistrationPending", model);
     }
 
     [HttpGet]
@@ -181,7 +233,7 @@ public sealed class AccountController(
             catch (Exception exception)
             {
                 // Keep the response identical for missing users, incompatible hashes, and email failures.
-                logger.LogError(exception, "Unable to send password setup email for user {UserId}.", user.Id);
+            logger.LogError("Password setup email was not accepted for user {UserId}. Failure type: {FailureType}.", user.Id, exception.GetType().Name);
             }
         }
 
@@ -232,7 +284,7 @@ public sealed class AccountController(
 
         var payload = new Invitation(model.Email.Trim(), workspaceId, DateTimeOffset.UtcNow.Add(InvitationLifetime));
         var token = Protect(_invitationProtector, payload);
-        var inviteUrl = Url.ActionLink(nameof(Register), values: new { invitationToken = token });
+        var inviteUrl = CreateAccountActionLink(nameof(Register), new { invitationToken = token });
         if (inviteUrl is null) return StatusCode(StatusCodes.Status500InternalServerError);
 
         try
@@ -244,7 +296,7 @@ public sealed class AccountController(
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "Unable to send workspace invitation from user {UserId}.", inviter.Id);
+            logger.LogError("Workspace invitation email was not accepted from user {UserId}. Failure type: {FailureType}.", inviter.Id, exception.GetType().Name);
             ModelState.AddModelError(string.Empty, "The invitation could not be sent. Check the email service configuration and try again.");
             return View(model);
         }
@@ -259,7 +311,7 @@ public sealed class AccountController(
     {
         var token = await userManager.GenerateEmailConfirmationTokenAsync(user);
         var code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
-        var link = Url.ActionLink(nameof(ConfirmEmail), values: new { userId = user.Id.ToString(), code, setup = setupToken });
+        var link = CreateAccountActionLink(nameof(ConfirmEmail), new { userId = user.Id.ToString(), code, setup = setupToken });
         if (link is null) throw new InvalidOperationException("Could not generate the confirmation link.");
         await emailSender.SendAsync(user.Email!, "Confirm your TaskFlow account",
             $"<p>Confirm your TaskFlow account by <a href=\"{HtmlEncoder.Default.Encode(link)}\">following this link</a>.</p>");
@@ -268,7 +320,7 @@ public sealed class AccountController(
     private async Task SendPasswordSetupAsync(User user, string token)
     {
         var code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
-        var link = Url.ActionLink(nameof(ResetPassword), values: new { userId = user.Id.ToString(), code });
+        var link = CreateAccountActionLink(nameof(ResetPassword), new { userId = user.Id.ToString(), code });
         if (link is null) throw new InvalidOperationException("Could not generate the password setup link.");
         await emailSender.SendAsync(user.Email!, "TaskFlow password setup",
             $"<p>If you requested access recovery, <a href=\"{HtmlEncoder.Default.Encode(link)}\">choose a new password</a>.</p>");
@@ -280,6 +332,48 @@ public sealed class AccountController(
         return db.Users.FirstOrDefaultAsync(user =>
             user.NormalizedEmail == normalizedEmail ||
             (user.Email != null && user.Email.ToUpper() == normalizedEmail));
+    }
+
+    private IActionResult RegistrationPending(string email)
+    {
+        return View("RegistrationPending", new ResendConfirmationViewModel { Email = email });
+    }
+
+    private bool TryAcquireConfirmationSend(string email)
+    {
+        var normalizedEmail = userManager.NormalizeEmail(email.Trim()) ?? email.Trim().ToUpperInvariant();
+        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedEmail)));
+        var cacheKey = $"confirmation-resend:{digest}";
+        if (resendCache.TryGetValue(cacheKey, out _)) return false;
+
+        resendCache.Set(cacheKey, true, ConfirmationResendCooldown);
+        return true;
+    }
+
+    private string? CreateAccountActionLink(string action, object values)
+    {
+        var publicBaseUrl = configuration["Application:PublicBaseUrl"];
+        if (string.IsNullOrWhiteSpace(publicBaseUrl))
+            return Url.ActionLink(action, values: values);
+
+        if (!Uri.TryCreate(publicBaseUrl, UriKind.Absolute, out var publicUri) ||
+            (publicUri.Scheme != Uri.UriSchemeHttp && publicUri.Scheme != Uri.UriSchemeHttps) ||
+            publicUri.AbsolutePath != "/")
+            throw new InvalidOperationException("Application:PublicBaseUrl must be an absolute HTTP(S) origin without a path.");
+
+        return Url.ActionLink(action, "Account", values, publicUri.Scheme, publicUri.Authority);
+    }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException exception)
+    {
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is SqlException sqlException &&
+                sqlException.Errors.Cast<SqlError>().Any(error => error.Number is 2601 or 2627))
+                return true;
+        }
+
+        return false;
     }
 
     private async Task CompleteWorkspaceSetupAsync(User user, AccountSetup setup)

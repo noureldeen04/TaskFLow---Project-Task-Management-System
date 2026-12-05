@@ -15,6 +15,7 @@ namespace TaskFlow_Project_Managment_System
 
             // Add services to the container.
             builder.Services.AddControllersWithViews();
+            builder.Services.AddMemoryCache();
             builder.Services.AddDbContext<WorkFlowContext>();
 
             var configuredKeyPath = builder.Configuration["DataProtection:KeysPath"];
@@ -62,6 +63,9 @@ namespace TaskFlow_Project_Managment_System
                 options.AccessDeniedPath = "/Account/AccessDenied";
                 options.Cookie.HttpOnly = true;
                 options.Cookie.SameSite = SameSiteMode.Lax;
+                options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+                    ? CookieSecurePolicy.SameAsRequest
+                    : CookieSecurePolicy.Always;
                 options.SlidingExpiration = true;
             });
 

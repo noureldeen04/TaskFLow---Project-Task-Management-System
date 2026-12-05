@@ -36,6 +36,12 @@ public sealed class ForgotPasswordViewModel
     public string Email { get; set; } = string.Empty;
 }
 
+public sealed class ResendConfirmationViewModel
+{
+    [Required, EmailAddress, StringLength(250)]
+    public string Email { get; set; } = string.Empty;
+}
+
 public sealed class ResetPasswordViewModel
 {
     [Required]
