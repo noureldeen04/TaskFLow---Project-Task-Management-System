@@ -1,18 +1,24 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow_Project_Managment_System.Controllers
 {
+    [Authorize]
     public class ProjectController : Controller
     {
         private readonly ProjectBL _projects;
         private readonly ILogger<ProjectController> _logger;
+        private readonly UserManager<User> _userManager;
 
-        public ProjectController(ProjectBL projects, ILogger<ProjectController> logger)
+        public ProjectController(ProjectBL projects, ILogger<ProjectController> logger, UserManager<User> userManager)
         {
             _projects = projects;
             _logger = logger;
+            _userManager = userManager;
         }
 
         public async Task<IActionResult> Index(bool archived = false)
@@ -34,8 +40,10 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [HttpGet]
         public async Task<IActionResult> Create()
         {
+            var user = await _userManager.GetUserAsync(User);
+            if (user is null) return Challenge();
             var model = new ProjectCreateViewModel();
-            await PopulateChoicesAsync(model);
+            await PopulateChoicesAsync(model, user);
             return View(model);
         }
 
@@ -43,11 +51,13 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(ProjectCreateViewModel model)
         {
+            var user = await _userManager.GetUserAsync(User);
+            if (user is null) return Challenge();
             if (ModelState.IsValid)
             {
                 try
                 {
-                    var result = await _projects.CreateAsync(model);
+                    var result = await _projects.CreateAsync(model, user.Id);
                     if (result.ProjectId is int projectId)
                         return RedirectToAction(nameof(Details), new { id = projectId });
                     foreach (var error in result.Errors)
@@ -59,8 +69,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
                     ModelState.AddModelError(string.Empty, "Project details could not be verified. Check the database connection and try again.");
                 }
             }
-            if (!ModelState.IsValid) { await PopulateChoicesAsync(model); return View(model); }
-            await PopulateChoicesAsync(model);
+            if (!ModelState.IsValid) { await PopulateChoicesAsync(model, user); return View(model); }
+            await PopulateChoicesAsync(model, user);
             return View(model);
         }
 
@@ -183,7 +193,9 @@ namespace TaskFlow_Project_Managment_System.Controllers
         {
             try
             {
-                if (!await _projects.ArchiveAsync(id, null)) return NotFound();
+                var user = await _userManager.GetUserAsync(User);
+                if (user is null) return Challenge();
+                if (!await _projects.ArchiveAsync(id, user.Id)) return NotFound();
                 TempData["ProjectSuccess"] = "Project archived.";
                 return RedirectToAction(nameof(Index));
             }
@@ -230,14 +242,15 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
         }
 
-        private async Task PopulateChoicesAsync(ProjectCreateViewModel model)
+        private async Task PopulateChoicesAsync(ProjectCreateViewModel model, User user)
         {
-            try { model.Workspaces = await _projects.GetWorkspaceChoicesAsync(); model.Users = await _projects.GetUserChoicesAsync(); }
+            model.CreatorName = user.FullName;
+            try { model.Workspaces = await _projects.GetWorkspaceChoicesAsync(); }
             catch (Exception exception)
             {
-                _logger.LogError(exception, "Unable to load project creation choices.");
-                ModelState.AddModelError(string.Empty, "Workspace and creator options could not be loaded. Check the database connection and try again.");
-                model.Workspaces = []; model.Users = [];
+                _logger.LogError(exception, "Unable to load project creation choices for user {UserId}.", user.Id);
+                ModelState.AddModelError(string.Empty, "Workspace options could not be loaded. Check the database connection and try again.");
+                model.Workspaces = [];
             }
         }
 

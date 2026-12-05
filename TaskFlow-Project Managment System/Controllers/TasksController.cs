@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow_Project_Managment_System.Controllers;
 
+[Authorize]
 public class TasksController(TaskBL taskBL) : Controller
 {
     [HttpGet]

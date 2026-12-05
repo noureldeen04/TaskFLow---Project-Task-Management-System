@@ -1,1 +1,69 @@
 ﻿
+@{
+    Layout = "_LandingLayout";
+    ViewData["Title"] = "Work, flowing together";
+}
+
+<section class="landing-hero">
+    <div class="landing-copy">
+        <span class="landing-eyebrow"><i class="bi bi-stars" aria-hidden="true"></i> A clearer way to work together</span>
+        <h1>Good work happens when the next step is clear.</h1>
+        <p class="landing-lede">TaskFlow brings your projects, tasks, boards, and team conversations together so everyone can focus on moving work forward.</p>
+        <div class="landing-actions">
+            <a asp-controller="Account" asp-action="Register" class="btn landing-primary">Create your account <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            <a asp-controller="Account" asp-action="Login" class="btn landing-secondary">Sign in</a>
+        </div>
+        <p class="landing-note"><i class="bi bi-check-circle" aria-hidden="true"></i> Start with an account; set up workspace access when you’re ready.</p>
+    </div>
+
+    <div class="landing-preview" aria-label="TaskFlow project overview preview">
+        <div class="preview-window">
+            <div class="preview-topline">
+                <div class="preview-brand"><span class="preview-brand-mark"><i class="bi bi-check2-square" aria-hidden="true"></i></span> TaskFlow</div>
+                <span class="preview-status"><span></span> On track</span>
+            </div>
+            <div class="preview-heading">
+                <div><small>YOUR WORKSPACE</small><h2>Product launch</h2></div>
+                <button type="button" aria-label="More project options"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+            </div>
+            <div class="preview-progress"><div><span>Project progress</span><strong>68%</strong></div><span class="preview-progress-track"><span></span></span></div>
+            <div class="preview-list-heading"><span>Next up</span><span>3 tasks</span></div>
+            <div class="preview-task"><span class="preview-check done"><i class="bi bi-check2" aria-hidden="true"></i></span><span><strong>Finalize launch brief</strong><small>Strategy · Completed</small></span><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></div>
+            <div class="preview-task"><span class="preview-check active"><i class="bi bi-arrow-repeat" aria-hidden="true"></i></span><span><strong>Review campaign assets</strong><small>Marketing · In progress</small></span><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></div>
+            <div class="preview-task"><span class="preview-check"></span><span><strong>Prepare team handoff</strong><small>Launch · Upcoming</small></span><i class="bi bi-three-dots-vertical" aria-hidden="true"></i></div>
+            <div class="preview-footer"><span class="preview-avatars"><i>A</i><i>M</i><i>J</i></span><span><i class="bi bi-chat-square-text" aria-hidden="true"></i> Keep updates with the work</span></div>
+        </div>
+        <div class="preview-float preview-float-check"><i class="bi bi-check-lg" aria-hidden="true"></i><span><strong>Task completed</strong><small>Launch brief is ready</small></span></div>
+        <div class="preview-float preview-float-date"><i class="bi bi-calendar2-check" aria-hidden="true"></i><span><strong>Clear priorities</strong><small>One team, one plan</small></span></div>
+    </div>
+</section>
+
+<section class="landing-features" id="features">
+    <div class="landing-section-heading">
+        <span class="landing-eyebrow">Everything connected</span>
+        <h2>Less searching. More meaningful progress.</h2>
+        <p>Keep the plan, the work, and the conversations close together.</p>
+    </div>
+    <div class="landing-feature-grid">
+        <article class="landing-feature-card">
+            <span class="landing-feature-icon icon-violet"><i class="bi bi-kanban" aria-hidden="true"></i></span>
+            <h3>Projects with a clear shape</h3>
+            <p>Group related work and see how tasks move from planned to complete.</p>
+        </article>
+        <article class="landing-feature-card">
+            <span class="landing-feature-icon icon-blue"><i class="bi bi-check2-square" aria-hidden="true"></i></span>
+            <h3>Tasks people can act on</h3>
+            <p>Track ownership, status, and what needs attention next.</p>
+        </article>
+        <article class="landing-feature-card">
+            <span class="landing-feature-icon icon-green"><i class="bi bi-chat-square-text" aria-hidden="true"></i></span>
+            <h3>Context stays with the work</h3>
+            <p>Keep comments and supporting files close to the project and task they belong to.</p>
+        </article>
+    </div>
+</section>
+
+<section class="landing-cta">
+    <div><span class="landing-eyebrow">Ready when you are</span><h2>Make the next step easier to see.</h2></div>
+    <a asp-controller="Account" asp-action="Register" class="btn landing-primary">Get started <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+</section>

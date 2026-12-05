@@ -75,7 +75,7 @@
             {
                 <div class="d-flex justify-content-between align-items-center border-bottom py-2"><div><a asp-action="DownloadAttachment" asp-route-taskId="@Model.Id" asp-route-attachmentId="@attachment.Id">@attachment.FileName</a><small class="d-block tf-muted">@((attachment.FileSize / 1024d).ToString("N0")) KB · @attachment.UploadedAt.ToLocalTime().ToString("g") · @attachment.UploadedByUser.FullName</small></div><form asp-action="DeleteAttachment" method="post" onsubmit="return confirm('Delete this attachment?')"><input type="hidden" name="taskId" value="@Model.Id"/><input type="hidden" name="attachmentId" value="@attachment.Id"/><button class="btn btn-sm btn-outline-danger">Delete</button></form></div>
             }
-            <form asp-action="UploadAttachment" method="post" enctype="multipart/form-data" class="row g-2 mt-2"><input type="hidden" name="taskId" value="@Model.Id"/><div class="col-md-5"><input type="file" name="file" class="form-control tf-form-control" required/></div><div class="col-md-4"><select name="uploadedByUserId" class="form-select tf-form-control" required><option value="">Uploaded by</option>@foreach(var user in (IEnumerable<TaskFlow_Project_Managment_System.Models.User>)ViewBag.CreatorUsers){if(user.WorkspaceId == Model.projects.WorkspaceId){<option value="@user.Id">@user.FullName</option>}}</select></div><div class="col-md-3"><button class="btn tf-btn-outline">Upload attachment</button></div></form>
+            <form asp-action="UploadAttachment" method="post" enctype="multipart/form-data" class="row g-2 mt-2"><input type="hidden" name="taskId" value="@Model.Id"/><div class="col-md-9"><input type="file" name="file" class="form-control tf-form-control" required/></div><div class="col-md-3"><button class="btn tf-btn-outline">Upload attachment</button></div></form>
         </section>
         @if (Model.projects.CustomFields.Any())
         {
@@ -87,7 +87,7 @@
         <section class="tf-card p-4 mb-3"><h2 class="h5">Attachments</h2>@foreach(var attachment in Model.Attachments.OrderByDescending(a=>a.UploadedAt)){<div class="border-bottom py-2"><a asp-action="DownloadAttachment" asp-route-taskId="@Model.Id" asp-route-attachmentId="@attachment.Id">@attachment.FileName</a><small class="d-block tf-muted">@((attachment.FileSize / 1024d).ToString("N0")) KB · @attachment.UploadedAt.ToLocalTime().ToString("g") · @attachment.UploadedByUser.FullName</small></div>}</section>
         <section class="tf-card p-4"><h2 class="h5">Checklist</h2>@foreach(var subtask in Model.subtasks.OrderBy(s=>s.Position)){<div>@(subtask.IsCompleted ? "✓" : "○") @subtask.Title</div>}</section>
     }
-    <section class="tf-card p-4"><h2 class="h5">Comments</h2>@foreach(var comment in Model.comments){<article class="border-bottom py-2"><strong>@comment.User.FullName</strong><small class="tf-muted ms-2">@comment.CreatedAt.ToLocalTime().ToString("g")</small><p class="mb-1">@comment.Content</p></article>}<p class="tf-muted small mt-3 mb-0">Posting comments needs a current user, which this project does not provide yet.</p></section>
+    <section class="tf-card p-4"><h2 class="h5">Comments</h2>@foreach(var comment in Model.comments){<article class="border-bottom py-2"><strong>@comment.User.FullName</strong><small class="tf-muted ms-2">@comment.CreatedAt.ToLocalTime().ToString("g")</small><p class="mb-1">@comment.Content</p></article>}</section>
 </div>
 @section Scripts {
 <script>

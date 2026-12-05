@@ -46,7 +46,7 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         return model;
     }
 
-    public async Task<IReadOnlyList<string>> SaveAsync(TaskFormViewModel model, bool isEdit)
+    public async Task<IReadOnlyList<string>> SaveAsync(TaskFormViewModel model, bool isEdit, int actorUserId)
     {
 
         var errors = new List<string>();
@@ -70,7 +70,7 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
             await db.Users.CountAsync(u => assigneeIds.Contains(u.Id) && u.WorkspaceId == project.WorkspaceId) != assigneeIds.Count)
             errors.Add("Assignees must be members of the project workspace.");
         if (!isEdit && project is not null && !await db.Users.AnyAsync(u => u.Id == project.CreatedByUserId && u.WorkspaceId == project.WorkspaceId))
-            errors.Add("This project has no valid workspace creator to use until sign-in is available.");
+            errors.Add("This project has no valid workspace creator.");
         if (await db.Labels.CountAsync(l => model.LabelIds.Contains(l.Id) && l.ProjectId == projectId) != model.LabelIds.Distinct().Count())
             errors.Add("Choose labels belonging to this project.");
         if (errors.Count > 0) return errors;
@@ -79,7 +79,7 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         var oldColumnId = task?.BoardColumnId;
         if (task is null)
         {
-            task = new AllTask { ProjectId = projectId, CreatedByUserId = project!.CreatedByUserId };
+            task = new AllTask { ProjectId = projectId, CreatedByUserId = actorUserId };
             db.Tasks.Add(task);
         }
         if (!isEdit || oldColumnId != model.BoardColumnId)
@@ -116,8 +116,7 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         var projects = await db.Projects.AsNoTracking().Where(p => !p.IsArchived).OrderBy(p => p.Name).ToListAsync();
         var columns = await db.BoardColumns.AsNoTracking().Where(c => !c.IsArchived && !c.Board.IsArchived && !c.Board.Project.IsArchived)
             .Include(c => c.Board).OrderBy(c => c.Board.ProjectId).ThenBy(c => c.Order).ToListAsync();
-        var users = await db.Users.AsNoTracking().Include(u => u.workSpaces).OrderBy(u => u.FullName).ToListAsync();
-        return new(task, projects, columns, users);
+        return new(task, projects, columns);
     }
 
     public async Task<bool> DeleteAsync(int id)
@@ -153,7 +152,7 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         await db.SaveChangesAsync(); await transaction.CommitAsync(); return (true, null);
     }
 
-    public async Task<int?> CopyToProjectAsync(int id, int projectId, int columnId)
+    public async Task<int?> CopyToProjectAsync(int id, int projectId, int columnId, int actorUserId)
     {
         var source = await ActiveTasks().Include(t => t.subtasks).Include(t => t.TaskAssignees)
             .Include(t => t.TaskLabels).ThenInclude(l => l.labels)
@@ -164,7 +163,7 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         if (!await db.Users.AnyAsync(u => u.Id == project.CreatedByUserId && u.WorkspaceId == project.WorkspaceId)) return null;
         await using var transaction = await db.Database.BeginTransactionAsync();
         var copy = new AllTask { Title = source.Title, Description = source.Description, ProjectId = project.Id,
-            BoardColumnId = column.Id, CreatedByUserId = project.CreatedByUserId, Priority = source.Priority,
+            BoardColumnId = column.Id, CreatedByUserId = actorUserId, Priority = source.Priority,
             DueDate = source.DueDate, EstimatedTime = source.EstimatedTime };
         copy.Position = (await ActiveTasks().Where(t => t.BoardColumnId == column.Id)
             .Select(t => (int?)t.Position).MaxAsync() ?? -1) + 1;
@@ -372,7 +371,7 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
             await db.Labels.AsNoTracking().Where(l => !l.Project.IsArchived).OrderBy(l => l.Name).ToListAsync());
     }
 
-    public async Task<bool> ArchiveAsync(int taskId, int projectId)
+    public async Task<bool> ArchiveAsync(int taskId, int projectId, int actorUserId)
     {
         var task = await ActiveTasks().FirstOrDefaultAsync(t => t.Id == taskId && t.ProjectId == projectId);
         if (task is null) return false;
@@ -380,7 +379,7 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         var columnId = task.BoardColumnId;
         task.IsArchived = true;
         task.ArchivedAt = DateTime.UtcNow;
-        task.ArchivedByUserId = null;
+        task.ArchivedByUserId = actorUserId;
         await db.SaveChangesAsync();
         SetTaskPositions(await ActiveTasksInColumnAsync(columnId, task.Id));
         await db.SaveChangesAsync();
@@ -435,4 +434,4 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
 public sealed record TaskListData(IReadOnlyList<AllTask> Tasks, IReadOnlyList<Models.Project> Projects,
     IReadOnlyList<Models.User> Users, IReadOnlyList<Label> Labels);
 public sealed record TaskDetailsData(AllTask? Task, IReadOnlyList<Models.Project> Projects,
-    IReadOnlyList<BoardColumn> DestinationColumns, IReadOnlyList<Models.User> CreatorUsers);
+    IReadOnlyList<BoardColumn> DestinationColumns);

@@ -1,10 +1,14 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow_Project_Managment_System.Controllers;
 
-public class TaskController(TaskBL taskBL) : Controller
+[Authorize]
+public class TaskController(TaskBL taskBL, UserManager<User> userManager) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Create(int? projectId)
@@ -17,13 +21,15 @@ public class TaskController(TaskBL taskBL) : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(TaskFormViewModel model)
     {
+        var currentUser = await userManager.GetUserAsync(User);
+        if (currentUser is null) return Challenge();
         if (!ModelState.IsValid)
         {
             await taskBL.PopulateChoicesAsync(model);
             return View("Form", model);
         }
 
-        var errors = await taskBL.SaveAsync(model, isEdit: false);
+        var errors = await taskBL.SaveAsync(model, isEdit: false, currentUser.Id);
         if (errors.Count > 0)
         {
             AddServiceErrors(errors);
@@ -43,6 +49,8 @@ public class TaskController(TaskBL taskBL) : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit(int id, TaskFormViewModel model)
     {
+        var currentUser = await userManager.GetUserAsync(User);
+        if (currentUser is null) return Challenge();
         if (id != model.Id) return BadRequest();
         if (!ModelState.IsValid)
         {
@@ -50,7 +58,7 @@ public class TaskController(TaskBL taskBL) : Controller
             return View("Form", model);
         }
 
-        var errors = await taskBL.SaveAsync(model, isEdit: true);
+        var errors = await taskBL.SaveAsync(model, isEdit: true, currentUser.Id);
         if (errors.Count > 0)
         {
             AddServiceErrors(errors);
@@ -67,7 +75,6 @@ public class TaskController(TaskBL taskBL) : Controller
         if (page.Task is null) return NotFound();
         ViewBag.Projects = page.Projects;
         ViewBag.DestinationColumns = page.DestinationColumns;
-        ViewBag.CreatorUsers = page.CreatorUsers;
         return View(page.Task);
     }
 
@@ -81,7 +88,9 @@ public class TaskController(TaskBL taskBL) : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Archive(int id, int projectId)
     {
-        if (!await taskBL.ArchiveAsync(id, projectId)) return NotFound();
+        var currentUser = await userManager.GetUserAsync(User);
+        if (currentUser is null) return Challenge();
+        if (!await taskBL.ArchiveAsync(id, projectId, currentUser.Id)) return NotFound();
         return RedirectToAction(nameof(Details), new { id });
     }
 
@@ -103,7 +112,9 @@ public class TaskController(TaskBL taskBL) : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> CopyTask(int id, int projectId, int columnId)
     {
-        var newTaskId = await taskBL.CopyToProjectAsync(id, projectId, columnId);
+        var currentUser = await userManager.GetUserAsync(User);
+        if (currentUser is null) return Challenge();
+        var newTaskId = await taskBL.CopyToProjectAsync(id, projectId, columnId, currentUser.Id);
         return newTaskId is null ? BadRequest("Could not copy the task to that project.") : RedirectToAction(nameof(Details), new { id = newTaskId });
     }
 
@@ -151,12 +162,14 @@ public class TaskController(TaskBL taskBL) : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> UploadAttachment(int taskId, int uploadedByUserId, IFormFile? file)
+    public async Task<IActionResult> UploadAttachment(int taskId, IFormFile? file)
     {
+        var currentUser = await userManager.GetUserAsync(User);
+        if (currentUser is null) return Challenge();
         if (file is null) return BadRequest("Choose a file to upload.");
         try
         {
-            var attachment = await taskBL.UploadAttachmentAsync(taskId, uploadedByUserId, file);
+            var attachment = await taskBL.UploadAttachmentAsync(taskId, currentUser.Id, file);
             if (attachment is null) return BadRequest("The file, task, or uploader is invalid. Check the allowed file types and size limit.");
         }
         catch (InvalidOperationException exception) { return BadRequest(exception.Message); }
@@ -180,7 +193,9 @@ public class TaskController(TaskBL taskBL) : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> AddComment(int taskId, string content)
     {
-        if (!await taskBL.AddCommentAsync(taskId, content, CurrentUserId)) return BadRequest();
+        var currentUser = await userManager.GetUserAsync(User);
+        if (currentUser is null) return Challenge();
+        if (!await taskBL.AddCommentAsync(taskId, content, currentUser.Id)) return BadRequest();
         return RedirectToAction(nameof(Details), new { id = taskId });
     }
 
@@ -188,6 +203,4 @@ public class TaskController(TaskBL taskBL) : Controller
     {
         foreach (var error in errors) ModelState.AddModelError(string.Empty, error);
     }
-
-    private int? CurrentUserId => null;
 }

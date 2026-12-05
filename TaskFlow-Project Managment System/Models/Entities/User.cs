@@ -1,14 +1,14 @@
 ﻿using TaskFlow_Project_Managment_System.Models.Entities;
 using TaskFlow_Project_Managment_System.Models.Enums;
 
+using Microsoft.AspNetCore.Identity;
+
 namespace TaskFlow_Project_Managment_System.Models
 {
-    public class User
+    public class User : IdentityUser<int>
     {
 
-        public int Id { get; set; }
         public string FullName { get; set; } = string.Empty;
-        public string Email { get; set; } = string.Empty;
 
         public int? WorkspaceId { get; set; }
         public WorkSpace? workSpaces { get; set; }

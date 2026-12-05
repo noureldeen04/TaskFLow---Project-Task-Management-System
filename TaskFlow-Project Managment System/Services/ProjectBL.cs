@@ -33,7 +33,7 @@ namespace TaskFlow_Project_Managment_System.Services
             .OrderBy(user => user.FullName)
             .Select(user => new SelectListItem($"{user.FullName} ({user.Email})", user.Id.ToString())).ToListAsync();
 
-        public async Task<(int? ProjectId, IReadOnlyDictionary<string, string> Errors)> CreateAsync(ProjectCreateViewModel model)
+        public async Task<(int? ProjectId, IReadOnlyDictionary<string, string> Errors)> CreateAsync(ProjectCreateViewModel model, int creatorUserId)
         {
             var errors = new Dictionary<string, string>();
             if (!Enum.IsDefined(model.Template))
@@ -44,8 +44,6 @@ namespace TaskFlow_Project_Managment_System.Services
 
             if (!await _context.WorkSpaces.AnyAsync(workspace => workspace.Id == model.WorkspaceId))
                 errors[nameof(model.WorkspaceId)] = "Choose an available workspace.";
-            if (!await _context.Users.AnyAsync(user => user.Id == model.CreatedByUserId))
-                errors[nameof(model.CreatedByUserId)] = "Choose an available project creator.";
             if (errors.Count > 0) return (null, errors);
 
             var project = new Project
@@ -55,7 +53,7 @@ namespace TaskFlow_Project_Managment_System.Services
                 Template = model.Template,
                 CreatedAt = DateTime.UtcNow,
                 WorkspaceId = model.WorkspaceId,
-                CreatedByUserId = model.CreatedByUserId,
+                CreatedByUserId = creatorUserId,
                 PermissionSettings = new ProjectPermissionSettings()
             };
             _context.Projects.Add(project);

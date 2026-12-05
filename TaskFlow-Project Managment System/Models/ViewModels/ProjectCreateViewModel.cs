@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using Microsoft.AspNetCore.Mvc.Rendering;
 using TaskFlow_Project_Managment_System.Models.Enums;
 
 namespace TaskFlow_Project_Managment_System.Models.ViewModels
@@ -23,11 +22,7 @@ namespace TaskFlow_Project_Managment_System.Models.ViewModels
         [Display(Name = "Workspace")]
         public int WorkspaceId { get; set; }
 
-        [Range(1, int.MaxValue, ErrorMessage = "Choose a project creator.")]
-        [Display(Name = "Created by")]
-        public int CreatedByUserId { get; set; }
-
-        public IReadOnlyList<SelectListItem> Workspaces { get; set; } = [];
-        public IReadOnlyList<SelectListItem> Users { get; set; } = [];
+        public string CreatorName { get; set; } = string.Empty;
+        public IReadOnlyList<Microsoft.AspNetCore.Mvc.Rendering.SelectListItem> Workspaces { get; set; } = [];
     }
 }

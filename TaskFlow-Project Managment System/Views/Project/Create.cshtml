@@ -51,15 +51,8 @@
                         }
                     </div>
                     <div>
-                        <label asp-for="CreatedByUserId" class="form-label project-label"></label>
-                        <select asp-for="CreatedByUserId" asp-items="Model.Users" class="form-select tf-form-control">
-                            <option value="0">Select a creator</option>
-                        </select>
-                        <span asp-validation-for="CreatedByUserId" class="text-danger project-validation"></span>
-                        @if (Model.Users.Count == 0)
-                        {
-                            <small class="tf-muted">No users are available. Add a user before creating a project.</small>
-                        }
+                        <label class="form-label project-label">Created by</label>
+                        <input class="form-control tf-form-control" value="@Model.CreatorName" readonly />
                     </div>
                 </div>
             </div>

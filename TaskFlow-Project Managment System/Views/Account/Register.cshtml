@@ -1,0 +1,19 @@
+@model RegisterViewModel
+@{
+    ViewData["Title"] = "Create account";
+}
+<section class="auth-card auth-card-wide">
+    <div class="auth-eyebrow">Get started</div>
+    <h1>Create your account</h1>
+    <p class="auth-subtitle mb-4">Use your email to create a TaskFlow account.</p>
+    <form asp-action="Register" method="post">
+        <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+        <div class="mb-3"><label asp-for="FullName" class="form-label">Full Name</label><input asp-for="FullName" class="form-control" autocomplete="name" /><span asp-validation-for="FullName" class="text-danger"></span></div>
+        <div class="mb-3"><label asp-for="Email" class="form-label"></label><input asp-for="Email" class="form-control" autocomplete="email" /><span asp-validation-for="Email" class="text-danger"></span></div>
+        <div class="mb-3"><label asp-for="Password" class="form-label"></label><div class="auth-password-field"><input asp-for="Password" class="form-control" autocomplete="new-password" /><button class="auth-password-toggle" type="button" data-password-toggle aria-label="Show password" title="Show password" aria-controls="Password"><i class="bi bi-eye" aria-hidden="true"></i></button></div><span asp-validation-for="Password" class="text-danger"></span><small class="tf-muted">At least 8 characters, including upper and lower case, a number, and a symbol.</small></div>
+        <div class="mb-4"><label asp-for="ConfirmPassword" class="form-label"></label><div class="auth-password-field"><input asp-for="ConfirmPassword" class="form-control" autocomplete="new-password" /><button class="auth-password-toggle" type="button" data-password-toggle aria-label="Show password" title="Show password" aria-controls="ConfirmPassword"><i class="bi bi-eye" aria-hidden="true"></i></button></div><span asp-validation-for="ConfirmPassword" class="text-danger"></span></div>
+        <button type="submit" class="btn auth-submit w-100">Register</button>
+    </form>
+    <div class="auth-footer-line">Already have an account? <a asp-action="Login">Sign in</a></div>
+</section>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

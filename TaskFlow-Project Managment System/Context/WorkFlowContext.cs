@@ -3,14 +3,16 @@ using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Models.Entities;
 using TaskFlow_Project_Managment_System.Models.Enums;
 
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+
 namespace TaskFlow_Project_Managment_System.Context
 {
-    public class WorkFlowContext : DbContext
+    public class WorkFlowContext : IdentityDbContext<User, IdentityRole<int>, int>
     {
         public WorkFlowContext(DbContextOptions<WorkFlowContext> options) : base(options) { }
 
-
-        public DbSet<User> Users { get; set; } 
+        public override DbSet<User> Users { get; set; } = null!;
 
         public DbSet<WorkSpace> WorkSpaces { get; set; }
 
@@ -62,14 +64,27 @@ namespace TaskFlow_Project_Managment_System.Context
         {
             base.OnModelCreating(modelBuilder);
 
+            modelBuilder.Entity<IdentityUserLogin<int>>(entity =>
+            {
+                entity.Property(login => login.LoginProvider).HasMaxLength(128);
+                entity.Property(login => login.ProviderKey).HasMaxLength(128);
+            });
+
+            modelBuilder.Entity<IdentityUserToken<int>>(entity =>
+            {
+                entity.Property(token => token.LoginProvider).HasMaxLength(128);
+                entity.Property(token => token.Name).HasMaxLength(128);
+            });
+
 
             modelBuilder.Entity<User>(e =>
             {
-                e.ToTable("users");
+                e.ToTable("AspNetUsers");
                 e.HasKey(u => u.Id);
                 e.HasIndex(u => u.Email).IsUnique();
                 e.Property(u => u.FullName).IsRequired().HasMaxLength(100);
                 e.Property(u => u.Email).IsRequired().HasMaxLength(250);
+                e.Property(u => u.PasswordHash).HasMaxLength(512).IsRequired(false);
 
                 e.HasOne(u => u.workSpaces)
                     .WithMany(w => w.Members)

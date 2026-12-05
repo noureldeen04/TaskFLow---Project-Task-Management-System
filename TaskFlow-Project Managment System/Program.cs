@@ -1,5 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.DataProtection;
 using TaskFlow_Project_Managment_System.Context;
+using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow_Project_Managment_System
@@ -13,6 +16,57 @@ namespace TaskFlow_Project_Managment_System
             // Add services to the container.
             builder.Services.AddControllersWithViews();
             builder.Services.AddDbContext<WorkFlowContext>();
+
+            var configuredKeyPath = builder.Configuration["DataProtection:KeysPath"];
+            if (string.IsNullOrWhiteSpace(configuredKeyPath))
+            {
+                if (!builder.Environment.IsDevelopment())
+                    throw new InvalidOperationException(
+                        "Configure DataProtection:KeysPath with a persistent, writable directory for this environment.");
+
+                configuredKeyPath = ".local/DataProtection-Keys";
+            }
+
+            var keyPath = Path.IsPathRooted(configuredKeyPath)
+                ? configuredKeyPath
+                : Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, configuredKeyPath));
+            Directory.CreateDirectory(keyPath);
+            var dataProtection = builder.Services.AddDataProtection()
+                .PersistKeysToFileSystem(new DirectoryInfo(keyPath));
+            if (OperatingSystem.IsWindows())
+                dataProtection.ProtectKeysWithDpapi();
+
+            builder.Services
+                .AddIdentity<User, IdentityRole<int>>(options =>
+                {
+                    options.User.RequireUniqueEmail = true;
+                    options.User.AllowedUserNameCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._@+!#$%&'*%/=?^_`{|}~";
+                    options.SignIn.RequireConfirmedEmail = true;
+                    options.Password.RequiredLength = 8;
+                    options.Password.RequireDigit = true;
+                    options.Password.RequireLowercase = true;
+                    options.Password.RequireUppercase = true;
+                    options.Password.RequireNonAlphanumeric = true;
+                    options.Lockout.MaxFailedAccessAttempts = 5;
+                    options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(10);
+                })
+                .AddEntityFrameworkStores<WorkFlowContext>()
+                .AddDefaultTokenProviders();
+
+            builder.Services.AddScoped<IPasswordHasher<User>, NonRehashingPasswordHasher>();
+
+            builder.Services.ConfigureApplicationCookie(options =>
+            {
+                options.LoginPath = "/Account/Login";
+                options.LogoutPath = "/Account/Logout";
+                options.AccessDeniedPath = "/Account/AccessDenied";
+                options.Cookie.HttpOnly = true;
+                options.Cookie.SameSite = SameSiteMode.Lax;
+                options.SlidingExpiration = true;
+            });
+
+            builder.Services.Configure<SmtpEmailOptions>(builder.Configuration.GetSection("Smtp"));
+            builder.Services.AddTransient<IAccountEmailSender, SmtpAccountEmailSender>();
 
             builder.Services.AddScoped<ProjectBL>();
             builder.Services.AddScoped<KanbanBL>();
@@ -28,6 +82,7 @@ namespace TaskFlow_Project_Managment_System
 
             app.UseStaticFiles();
 
+            app.UseAuthentication();
             app.UseAuthorization();
 
             app.MapStaticAssets();

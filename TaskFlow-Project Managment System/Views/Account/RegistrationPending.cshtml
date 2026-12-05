@@ -1,0 +1,8 @@
+@{
+    ViewData["Title"] = "Check your email";
+}
+<section class="tf-card p-4 mx-auto" style="max-width: 620px">
+    <h1 class="h3">Check your email</h1>
+    <p>@(ViewBag.StatusMessage ?? "If registration can proceed, a confirmation message will be sent to that address.")</p>
+    <p class="mb-0"><a asp-action="Login">Return to sign in</a></p>
+</section>

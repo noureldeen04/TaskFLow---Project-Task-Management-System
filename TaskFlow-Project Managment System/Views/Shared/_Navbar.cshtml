@@ -1,9 +1,11 @@
+@inject Microsoft.AspNetCore.Identity.UserManager<TaskFlow_Project_Managment_System.Models.User> UserManager
 @{
     var currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "Home";
     var currentAction = ViewContext.RouteData.Values["action"]?.ToString() ?? "Index";
     var displayTitle = ViewData["Title"] as string ?? currentController;
     var inProjectSection = string.Equals(currentController, "Project", StringComparison.OrdinalIgnoreCase);
     var projectId = ViewData["ProjectId"] is int selectedProjectId ? selectedProjectId : (int?)null;
+    var signedInUser = User.Identity?.IsAuthenticated == true ? await UserManager.GetUserAsync(User) : null;
 }
 <header class="tf-topbar">
     <div class="tf-topbar-left">
@@ -42,9 +44,20 @@
             <i class="bi bi-bell" aria-hidden="true"></i>
             <span class="tf-notification-dot" aria-hidden="true"></span>
         </button>
-        <div class="tf-user-menu" aria-label="Signed-in user">
-            <span class="tf-user-avatar">U</span>
-            <span class="tf-user-name">User</span>
-        </div>
+        @if (signedInUser is not null)
+        {
+            <div class="tf-user-menu" aria-label="Signed-in user">
+                <span class="tf-user-avatar">@(string.IsNullOrWhiteSpace(signedInUser.FullName) ? "U" : signedInUser.FullName[..1].ToUpperInvariant())</span>
+                <span class="tf-user-name">@signedInUser.FullName</span>
+            </div>
+            <form asp-controller="Account" asp-action="Logout" method="post" class="d-inline">
+                <button type="submit" class="btn tf-btn-outline">Sign out</button>
+            </form>
+        }
+        else
+        {
+            <a asp-controller="Account" asp-action="Login" class="btn tf-btn-outline">Sign in</a>
+            <a asp-controller="Account" asp-action="Register" class="btn btn-primary">Register</a>
+        }
     </div>
 </header>
