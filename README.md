@@ -8,14 +8,14 @@
 
 ## Project Information
 
-| **Field**      | **Details**                                 |
-| :------------- | :------------------------------------------ |
-| Project Name   | TaskFlow – Project & Task Management System |
-| Instructor     | Ayed Ali                                    |
-| Group Code     | `YAT850A_CAI5_SWD5_S1_DEPI5`                |
-| Training Track | Full Stack .NET                             |
-| Team Size      | 6 Members                                   |
-
+| **Field**       | **Details**                                 |
+| :-------------- | :------------------------------------------ |
+| Project Name    | TaskFlow – Project & Task Management System |
+| Instructor      | Ayed Ali                                    |
+| Group Code      | `YAT850A_CAI5_SWD5_S1_DEPI5`                |
+| Training Track  | Full Stack .NET                             |
+| Training Center | YAT Learning Solution                       |
+| Team Size       | 6 Members                                   |
 ---
 
 ## 1. Introduction
