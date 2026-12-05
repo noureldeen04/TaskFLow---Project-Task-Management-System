@@ -13,7 +13,14 @@ namespace TaskFlow_Project_Managment_System
 
             builder.Services.AddControllersWithViews();
             builder.Services.AddSignalR();
-            builder.Services.AddDbContext<WorkFlowContext>();
+            var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+            builder.Services.AddDbContext<WorkFlowContext>(options =>
+            {
+                if (!string.IsNullOrWhiteSpace(connectionString))
+                {
+                    options.UseSqlServer(connectionString);
+                }
+            });
 
             builder.Services.AddScoped<ProjectBL>();
             builder.Services.AddScoped<KanbanBL>();
