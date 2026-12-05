@@ -33,16 +33,6 @@ namespace TaskFlow_Project_Managment_System.Context
         public DbSet<Comments> Comments { get; set; }
         public DbSet<Notification> Notifications { get; set; }
 
-        protected override void OnConfiguring(
-            DbContextOptionsBuilder optionsBuilder)
-        {
-            if (!optionsBuilder.IsConfigured)
-            {
-                optionsBuilder.UseSqlServer(
-                  //"Server=.;Database=TaskFlow_Local;Trusted_Connection=True;TrustServerCertificate=True;");
-            }
-        }
-
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
