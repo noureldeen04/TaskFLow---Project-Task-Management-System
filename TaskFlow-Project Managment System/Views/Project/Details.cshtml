@@ -1,6 +1,7 @@
 @model ProjectDetailsViewModel
 @{
     ViewData["Title"] = Model.Name;
+    var canManageProjects = ViewData["CanManageProjects"] is true;
     var projectNamePreview = Model.Name.Length > 20 ? $"{Model.Name[..20]}..." : Model.Name;
     var description = string.IsNullOrWhiteSpace(Model.Description) ? "No description provided." : Model.Description!;
     var descriptionPreview = description.Length > 20 ? $"{description[..20]}..." : description;
@@ -26,9 +27,12 @@
             <p class="tf-page-subtitle" title="@Model.Description">@descriptionPreview</p>
         </div>
         <div class="project-page-header-actions">
-            <a asp-controller="Project" asp-action="Settings" asp-route-id="@Model.Id" class="btn tf-btn-primary">
-                <i class="bi bi-sliders" aria-hidden="true"></i> Project settings
-            </a>
+            @if (canManageProjects)
+            {
+                <a asp-controller="Project" asp-action="Settings" asp-route-id="@Model.Id" class="btn tf-btn-primary">
+                    <i class="bi bi-sliders" aria-hidden="true"></i> Project settings
+                </a>
+            }
             <a asp-controller="Project" asp-action="Index" class="btn tf-btn-outline">
                 <i class="bi bi-arrow-left" aria-hidden="true"></i> All projects
             </a>
@@ -62,6 +66,8 @@
             </dl>
         </div>
     </section>
+    @if (canManageProjects)
+    {
     <section class="project-page-header-actions mt-3" aria-label="Project actions">
         @if (Model.IsArchived)
         {
@@ -95,4 +101,5 @@
             </div>
         </div>
     </div>
+    }
 </div>

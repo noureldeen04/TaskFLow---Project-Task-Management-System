@@ -31,7 +31,7 @@
         <section class="tf-card project-form-card" aria-labelledby="general-settings-heading">
             <div class="tf-card-header">
                 <h2 class="project-section-heading" id="general-settings-heading">General settings</h2>
-                <p class="project-section-description">Manage the name, description, and workspace for this project.</p>
+                <p class="project-section-description">Manage this project's name and description.</p>
             </div>
             <div class="tf-card-body project-fields">
                 <div>
@@ -45,10 +45,9 @@
                     <span asp-validation-for="Description" class="text-danger project-validation"></span>
                 </div>
                 <div>
-                    <label asp-for="WorkspaceId" class="form-label project-label"></label>
-                    <select asp-for="WorkspaceId" asp-items="Model.Workspaces" class="form-select tf-form-control">
-                        <option value="0">Select a workspace</option>
-                    </select>
+                    <label for="projectWorkspaceName" class="form-label project-label">Workspace</label>
+                    <input id="projectWorkspaceName" class="form-control tf-form-control" value="@Model.WorkspaceName" readonly />
+                    <input asp-for="WorkspaceId" type="hidden" />
                     <span asp-validation-for="WorkspaceId" class="text-danger project-validation"></span>
                 </div>
             </div>

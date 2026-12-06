@@ -1,9 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
-using TaskFlow_Project_Managment_System.Context;
-using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 using TaskFlow_Project_Managment_System.Services;
 
@@ -13,17 +9,13 @@ namespace TaskFlow_Project_Managment_System.Controllers
     public class ProjectController : Controller
     {
         private readonly ProjectBL _projects;
-        private readonly WorkFlowContext _context;
         private readonly ILogger<ProjectController> _logger;
-        private readonly UserManager<User> _userManager;
         private readonly WorkspaceAccessService _workspaceAccess;
 
-        public ProjectController(ProjectBL projects, WorkFlowContext context, ILogger<ProjectController> logger, UserManager<User> userManager, WorkspaceAccessService workspaceAccess)
+        public ProjectController(ProjectBL projects, ILogger<ProjectController> logger, WorkspaceAccessService workspaceAccess)
         {
             _projects = projects;
-            _context = context;
             _logger = logger;
-            _userManager = userManager;
             _workspaceAccess = workspaceAccess;
         }
 
@@ -32,34 +24,13 @@ namespace TaskFlow_Project_Managment_System.Controllers
             int? workspaceId,
             bool archived = false)
         {
-            if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
             if (!ModelState.IsValid) return BadRequest();
             ViewData["Archived"] = archived;
 
             try
             {
-                if (workspaceId is int requestedId && await _workspaceAccess.GetAccessAsync(requestedId) is null)
-                    return NotFound();
-
-                var selectedId = workspaceId ?? await _workspaceAccess.GetSelectedWorkspaceIdAsync();
-                if (selectedId is not int activeId) return RedirectToAction("Index", "WorkSpace");
-
-                ViewData["WorkspaceId"] = activeId;
-                var projects = await _context.Projects
-                    .AsNoTracking()
-                    .Where(project => project.WorkspaceId == activeId && project.IsArchived == archived)
-                    .OrderByDescending(project => project.CreatedAt)
-                    .Select(project => new ProjectListItemViewModel
-                    {
-                        Id = project.Id,
-                        Name = project.Name,
-                        Description = project.Description,
-                        Template = project.Template,
-                        CreatedAt = project.CreatedAt
-                    })
-                    .ToListAsync();
-
-                return View(projects);
+                if (await CheckWorkspaceAsync(requestedWorkspaceId: workspaceId) is { } denial) return denial;
+                return View(await _projects.GetProjectsAsync(archived));
             }
             catch (Exception exception)
             {
@@ -78,10 +49,9 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [HttpGet]
         public async Task<IActionResult> Create()
         {
-            var user = await _userManager.GetUserAsync(User);
-            if (user is null) return Challenge();
-            var model = new ProjectCreateViewModel();
-            await PopulateChoicesAsync(model, user);
+            if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
+            var model = new ProjectCreateViewModel { WorkspaceId = (int)ViewData["WorkspaceId"]! };
+            if (!await PopulateCreateDisplayAsync(model)) return NotFound();
             return View(model);
         }
 
@@ -89,13 +59,13 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(ProjectCreateViewModel model)
         {
-            var user = await _userManager.GetUserAsync(User);
-            if (user is null) return Challenge();
+            if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
+            if (model.WorkspaceId != (int)ViewData["WorkspaceId"]!) return BadRequest();
             if (ModelState.IsValid)
             {
                 try
                 {
-                    var result = await _projects.CreateAsync(model, user.Id);
+                    var result = await _projects.CreateAsync(model);
                     if (result.ProjectId is int projectId)
                     {
                         return RedirectToAction(
@@ -119,14 +89,14 @@ namespace TaskFlow_Project_Managment_System.Controllers
                         "Project details could not be verified. Check the database connection and try again.");
                 }
             }
-            if (!ModelState.IsValid) { await PopulateChoicesAsync(model, user); return View(model); }
-            await PopulateChoicesAsync(model, user);
+            if (!await PopulateCreateDisplayAsync(model)) return NotFound();
             return View(model);
         }
 
         [HttpGet]
         public async Task<IActionResult> Details(int id)
         {
+            if (await CheckWorkspaceAsync() is { } denial) return denial;
             try
             {
                 var project = await _projects.GetDetailsAsync(id);
@@ -156,6 +126,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [HttpGet]
         public async Task<IActionResult> Settings(int id)
         {
+            if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
             try
             {
                 var model = await _projects.GetSettingsAsync(id);
@@ -166,7 +137,6 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 }
 
                 ViewData["ProjectId"] = id;
-                await PopulateWorkspaceChoicesAsync(model);
                 return View(model);
             }
             catch (Exception exception)
@@ -183,9 +153,10 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Settings(
-            int id,
+            [FromRoute] int id,
             ProjectSettingsViewModel model)
         {
+            if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
             if (id != model.Id)
             {
                 return BadRequest();
@@ -228,15 +199,21 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 }
             }
 
-            model.Id = id;
+            var current = await _projects.GetSettingsAsync(id);
+            if (current is null) return NotFound();
+
+            model.WorkspaceId = current.WorkspaceId;
+            model.WorkspaceName = current.WorkspaceName;
+            // Render the validated workspace value while retaining any validation message.
+            ModelState.SetModelValue(nameof(model.WorkspaceId), current.WorkspaceId, current.WorkspaceId.ToString());
             ViewData["ProjectId"] = id;
-            await PopulateWorkspaceChoicesAsync(model);
             return View(model);
         }
 
         [HttpGet]
         public async Task<IActionResult> Permissions(int id, bool edit = false)
         {
+            if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
             var model = await _projects.GetPermissionsAsync(id);
 
             if (model is null)
@@ -254,9 +231,10 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Permissions(
-            int id,
+            [FromRoute] int id,
             ProjectPermissionsViewModel model)
         {
+            if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
             if (id != model.ProjectId)
             {
                 return BadRequest();
@@ -320,11 +298,10 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Archive(int id)
         {
+            if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
             try
             {
-                var user = await _userManager.GetUserAsync(User);
-                if (user is null) return Challenge();
-                if (!await _projects.ArchiveAsync(id, user.Id)) return NotFound();
+                if (!await _projects.ArchiveAsync(id)) return NotFound();
                 TempData["ProjectSuccess"] = "Project archived.";
                 return RedirectToAction(nameof(Index));
             }
@@ -346,6 +323,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Restore(int id)
         {
+            if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
             try
             {
                 if (!await _projects.RestoreAsync(id))
@@ -373,6 +351,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Delete(int id)
         {
+            if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
             try
             {
                 if (!await _projects.DeleteAsync(id))
@@ -397,50 +376,31 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
         }
 
-        private async Task PopulateChoicesAsync(ProjectCreateViewModel model, User user)
+        private async Task<bool> PopulateCreateDisplayAsync(ProjectCreateViewModel model)
         {
-            model.CreatorName = user.FullName;
+            var workspaceName = await _projects.GetSelectedWorkspaceNameAsync();
+            if (workspaceName is null) return false;
 
-            try
-            {
-                model.Workspaces = await _projects.GetWorkspaceChoicesAsync();
-
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(
-                    exception,
-                    "Unable to load project creation choices for user {UserId}.",
-                    user.Id);
-
-                ModelState.AddModelError(
-                    string.Empty,
-                    "Workspace options could not be loaded. Check the database connection and try again.");
-
-                model.Workspaces = [];
-            }
+            model.WorkspaceName = workspaceName;
+            model.CreatorName = (await _workspaceAccess.GetCurrentUserAsync())!.FullName;
+            return true;
         }
 
-        private async Task PopulateWorkspaceChoicesAsync(
-            ProjectSettingsViewModel model)
+        private async Task<IActionResult?> CheckWorkspaceAsync(
+            bool requireManagement = false, int? requestedWorkspaceId = null)
         {
-            try
-            {
-                model.Workspaces = await _projects.GetWorkspaceChoicesAsync();
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(
-                    exception,
-                    "Unable to load workspace choices for project {ProjectId}.",
-                    model.Id);
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
+            var access = await _projects.GetSelectedAccessAsync();
 
-                ModelState.AddModelError(
-                    string.Empty,
-                    "Workspace options could not be loaded. Check the database connection and try again.");
+            if (requestedWorkspaceId is int requestedId && requestedId != access?.WorkspaceId &&
+                (access is not null || await _workspaceAccess.GetAccessAsync(requestedId) is null))
+                return NotFound();
+            if (access is null) return RedirectToAction("Index", "WorkSpace");
+            if (requireManagement && !access.IsOwnerOrAdmin) return Forbid();
 
-                model.Workspaces = [];
-            }
+            ViewData["WorkspaceId"] = access.WorkspaceId;
+            ViewData["CanManageProjects"] = access.IsOwnerOrAdmin;
+            return null;
         }
     }
 }

@@ -18,11 +18,11 @@ namespace TaskFlow_Project_Managment_System.Models.ViewModels
         [Display(Name = "Project template")]
         public ProjectTemplate Template { get; set; } = ProjectTemplate.Basic;
 
-        [Range(1, int.MaxValue, ErrorMessage = "Choose a workspace.")]
+        [Range(1, int.MaxValue, ErrorMessage = "Select a workspace before creating a project.")]
         [Display(Name = "Workspace")]
         public int WorkspaceId { get; set; }
 
         public string CreatorName { get; set; } = string.Empty;
-        public IReadOnlyList<Microsoft.AspNetCore.Mvc.Rendering.SelectListItem> Workspaces { get; set; } = [];
+        public string WorkspaceName { get; set; } = string.Empty;
     }
 }

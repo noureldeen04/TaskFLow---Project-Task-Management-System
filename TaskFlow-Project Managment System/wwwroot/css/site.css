@@ -1079,7 +1079,8 @@ button, input, select, textarea {
     color: var(--tf-text-muted);
 }
 
-.workspace-card > .btn {
+.workspace-card > .btn,
+.workspace-card > .workspace-card__select {
     align-self: flex-start;
     margin-top: 0.25rem;
 }
@@ -1156,11 +1157,14 @@ button, input, select, textarea {
 
 .tf-workspace-switcher__option {
     display: block;
+    width: 100%;
     overflow: hidden;
     padding: 0.6rem 0.65rem;
+    border: 0;
     border-radius: var(--tf-radius-md);
+    background: transparent;
     color: var(--tf-text);
-    text-decoration: none;
+    text-align: start;
     text-overflow: ellipsis;
     white-space: nowrap;
 }

@@ -1,18 +1,45 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc.Filters;
 using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow_Project_Managment_System.Controllers;
 
 [Authorize]
-public class KanbanController(KanbanBL kanbanBL) : Controller
+public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspaceAccess) : Controller
 {
+    [NonAction]
+    public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+    {
+        if (await workspaceAccess.GetCurrentUserIdAsync() is null)
+        {
+            context.Result = Challenge();
+            return;
+        }
+
+        var isMove = string.Equals(context.ActionDescriptor.RouteValues["action"], nameof(MoveTask),
+            StringComparison.OrdinalIgnoreCase);
+        if (!ModelState.IsValid)
+        {
+            context.Result = isMove ? MoveUnavailable() : BadRequest();
+            return;
+        }
+
+        if (await workspaceAccess.GetSelectedWorkspaceIdAsync() is null)
+        {
+            context.Result = isMove ? MoveUnavailable() : RedirectToAction("Index", "WorkSpace");
+            return;
+        }
+
+        await next();
+    }
+
     [HttpGet]
     public async Task<IActionResult> Index(int? projectId, int? boardId)
     {
         var page = await kanbanBL.GetBoardAsync(projectId, boardId);
+        if (page is null) return NotFound();
         ViewBag.Projects = page.Projects;
-        if (projectId.HasValue && page.Project is null) return NotFound();
         if (page.Board is not null) ViewBag.Board = page.Board;
         if (page.Project is not null) ViewBag.ProjectId = page.Project.Id;
         return View(page.Project);
@@ -26,17 +53,17 @@ public class KanbanController(KanbanBL kanbanBL) : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateColumn(int boardId, string title, int status)
+    public async Task<IActionResult> CreateColumn(int boardId, string title, int status, int? projectId)
     {
-        var projectId = await kanbanBL.CreateColumnAsync(boardId, title, status);
-        return projectId is null ? BadRequest() : RedirectToAction(nameof(Index), new { projectId, boardId });
+        var parentProjectId = await kanbanBL.CreateColumnAsync(boardId, title, status, projectId);
+        return parentProjectId is null ? BadRequest() : RedirectToAction(nameof(Index), new { projectId = parentProjectId, boardId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> UpdateBoard(int boardId, string title, string? description)
+    public async Task<IActionResult> UpdateBoard(int boardId, string title, string? description, int? projectId)
     {
-        var projectId = await kanbanBL.UpdateBoardAsync(boardId, title, description);
-        return projectId is null ? BadRequest() : RedirectToAction(nameof(Index), new { projectId, boardId });
+        var parentProjectId = await kanbanBL.UpdateBoardAsync(boardId, title, description, projectId);
+        return parentProjectId is null ? BadRequest() : RedirectToAction(nameof(Index), new { projectId = parentProjectId, boardId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -54,56 +81,60 @@ public class KanbanController(KanbanBL kanbanBL) : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> RenameColumn(int columnId, string title, int? status)
+    public async Task<IActionResult> RenameColumn(int columnId, string title, int? status, int? boardId, int? projectId)
     {
-        var projectId = await kanbanBL.UpdateColumnAsync(columnId, title, status);
-        return projectId is null ? BadRequest() : RedirectToAction(nameof(Index), new { projectId });
+        var parentProjectId = await kanbanBL.UpdateColumnAsync(columnId, title, status, boardId, projectId);
+        return parentProjectId is null ? BadRequest() : RedirectToAction(nameof(Index), new { projectId = parentProjectId, boardId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> ReorderColumn(int columnId, int direction)
+    public async Task<IActionResult> ReorderColumn(int columnId, int direction, int? boardId, int? projectId)
     {
-        var projectId = await kanbanBL.ReorderColumnAsync(columnId, direction);
-        return projectId is null ? BadRequest() : RedirectToAction(nameof(Index), new { projectId });
+        var parentProjectId = await kanbanBL.ReorderColumnAsync(columnId, direction, boardId, projectId);
+        return parentProjectId is null ? BadRequest() : RedirectToAction(nameof(Index), new { projectId = parentProjectId, boardId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> DeleteColumn(int columnId)
+    public async Task<IActionResult> DeleteColumn(int columnId, int? boardId, int? projectId)
     {
-        var result = await kanbanBL.DeleteColumnAsync(columnId);
+        var result = await kanbanBL.DeleteColumnAsync(columnId, boardId, projectId);
         if (!result.Found) return NotFound();
         if (result.HasTasks) return BadRequest("Move or delete tasks from this column first.");
-        return RedirectToAction(nameof(Index), new { projectId = result.ProjectId });
+        return RedirectToAction(nameof(Index), new { projectId = result.ProjectId, boardId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleColumn(int columnId)
+    public async Task<IActionResult> ToggleColumn(int columnId, int? boardId, int? projectId)
     {
-        var projectId = await kanbanBL.ToggleColumnAsync(columnId);
-        return projectId is null ? NotFound() : RedirectToAction(nameof(Index), new { projectId });
+        var parentProjectId = await kanbanBL.ToggleColumnAsync(columnId, boardId, projectId);
+        return parentProjectId is null ? NotFound() : RedirectToAction(nameof(Index), new { projectId = parentProjectId, boardId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleBoard(int boardId)
+    public async Task<IActionResult> ToggleBoard(int boardId, int? projectId)
     {
-        var projectId = await kanbanBL.ToggleBoardAsync(boardId);
-        return projectId is null ? NotFound() : RedirectToAction(nameof(Index), new { projectId });
+        var parentProjectId = await kanbanBL.ToggleBoardAsync(boardId, projectId);
+        return parentProjectId is null ? NotFound() : RedirectToAction(nameof(Index), new { projectId = parentProjectId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> DeleteBoard(int boardId)
+    public async Task<IActionResult> DeleteBoard(int boardId, int? projectId)
     {
-        var result = await kanbanBL.DeleteBoardAsync(boardId);
+        var result = await kanbanBL.DeleteBoardAsync(boardId, projectId);
         if (!result.Found) return NotFound();
         if (result.HasTasks) return BadRequest("Move or delete the board's tasks before deleting it.");
         return RedirectToAction(nameof(Index), new { projectId = result.ProjectId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> MoveTask(int taskId, int columnId, int destinationPosition)
+    public async Task<IActionResult> MoveTask(int taskId, int columnId, int destinationPosition,
+        int? projectId, int boardId, int sourceColumnId)
     {
-        return await kanbanBL.MoveTaskAsync(taskId, columnId, destinationPosition)
+        return await kanbanBL.MoveTaskAsync(taskId, columnId, destinationPosition, projectId, boardId, sourceColumnId)
             ? Ok()
-            : BadRequest(new { error = "The destination column is unavailable for this task." });
+            : MoveUnavailable();
     }
+
+    private BadRequestObjectResult MoveUnavailable() =>
+        BadRequest(new { error = "The destination column is unavailable for this task." });
 }

@@ -98,13 +98,10 @@ public sealed class WorkspaceAccessService(
         var user = await GetCurrentUserAsync();
         if (httpContext is null || user is null) return null;
 
-        if (httpContext.Request.Cookies.TryGetValue(SelectionCookie, out var savedSelection))
-        {
-            if (TryParseWorkspaceId(savedSelection, out var savedId) && await GetAccessAsync(savedId) is not null)
-                return savedId;
-
-            ClearSelectionCookie(httpContext);
-        }
+        if (httpContext.Request.Cookies.TryGetValue(SelectionCookie, out var savedSelection) &&
+            TryParseWorkspaceId(savedSelection, out var savedId) &&
+            await GetAccessAsync(savedId) is not null)
+            return savedId;
 
         var accessibleIds = (await QueryAccessibleWorkspacesAsync()).Select(workspace => workspace.Id);
         if (user.WorkspaceId is int membershipId && await accessibleIds.ContainsAsync(membershipId))

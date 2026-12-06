@@ -40,10 +40,12 @@ namespace TaskFlow_Project_Managment_System.Controllers
             return View(workspaces);
         }
 
-        [HttpGet]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Select(int id)
         {
             if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
+            if (!ModelState.IsValid || id <= 0) return BadRequest();
             if (!await _workspaceAccess.TrySelectAsync(id)) return NotFound();
             return RedirectToAction(nameof(Details), new { id });
         }
@@ -125,7 +127,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
 
-            return RedirectToAction(nameof(Select), new { id = workspace.Id });
+            if (!await _workspaceAccess.TrySelectAsync(workspace.Id)) return NotFound();
+            return RedirectToAction(nameof(Details), new { id = workspace.Id });
         }
 
         [HttpGet]

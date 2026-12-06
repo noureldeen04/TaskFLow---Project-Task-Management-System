@@ -1,6 +1,7 @@
 @model IReadOnlyList<ProjectListItemViewModel>
 @{
     ViewData["Title"] = "Projects";
+    var canManageProjects = ViewData["CanManageProjects"] is true;
 }
 
 @section Styles {
@@ -14,7 +15,7 @@
             <h1 class="tf-page-heading">@(ViewData["Archived"] is true ? "Archived projects" : "Projects")</h1>
             <p class="tf-page-subtitle">@(ViewData["Archived"] is true ? "Restore a project to return it to your active list." : "Plan work and keep your team moving forward.")</p>
         </div>
-        @if (ViewData["Archived"] is not true)
+        @if (canManageProjects && ViewData["Archived"] is not true)
         {
             <a asp-controller="Project" asp-action="Create" class="btn tf-btn-primary">
                 <i class="bi bi-plus-lg" aria-hidden="true"></i> Add project
@@ -39,8 +40,11 @@
         <section class="tf-card tf-empty-state project-empty-state">
             <i class="bi bi-kanban" aria-hidden="true"></i>
             <h2>@(ViewData["Archived"] is true ? "No archived projects" : "No projects yet")</h2>
-            <p>@(ViewData["Archived"] is true ? "Projects you archive will appear here." : "Create your first project to start organizing work.")</p>
-            @if (ViewData["Archived"] is not true) { <a asp-controller="Project" asp-action="Create" class="btn tf-btn-primary">Create a project</a> }
+            @if (canManageProjects && ViewData["Archived"] is not true)
+            {
+                <p>Create your first project to start organizing work.</p>
+                <a asp-controller="Project" asp-action="Create" class="btn tf-btn-primary">Create a project</a>
+            }
         </section>
     }
     else
@@ -55,7 +59,7 @@
                     <span>@(string.IsNullOrWhiteSpace(project.Description) ? "No description" : project.Description)</span>
                 </a>
                 <span class="tf-badge tf-badge-primary">@project.Template</span>
-                @if (ViewData["Archived"] is true)
+                @if (canManageProjects && ViewData["Archived"] is true)
                 {
                     <form asp-action="Restore" method="post" class="d-inline">
                         <input type="hidden" name="id" value="@project.Id" />

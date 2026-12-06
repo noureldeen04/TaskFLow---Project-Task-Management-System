@@ -37,13 +37,14 @@
             {
                 var isSelected = Model.SelectedWorkspaceId == workspace.Id;
 
-                <a asp-controller="WorkSpace"
-                   asp-action="Select"
-                   asp-route-id="@workspace.Id"
-                   class="tf-workspace-switcher__option @(isSelected ? "active" : "")"
-                   aria-current="@(isSelected ? "page" : null)">
-                    @workspace.Name
-                </a>
+                <form asp-controller="WorkSpace" asp-action="Select" asp-route-id="@workspace.Id"
+                      method="post" asp-antiforgery="true">
+                    <button type="submit"
+                            class="tf-workspace-switcher__option @(isSelected ? "active" : "")"
+                            aria-current="@(isSelected ? "page" : null)">
+                        @workspace.Name
+                    </button>
+                </form>
             }
         }
     </div>

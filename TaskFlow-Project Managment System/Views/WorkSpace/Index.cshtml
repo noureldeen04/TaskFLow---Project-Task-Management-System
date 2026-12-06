@@ -107,11 +107,10 @@
                         Created @workspace.CreatedAt.ToString("dd MMM yyyy")
                     </small>
 
-                    <a asp-action="Select"
-                       asp-route-id="@workspace.Id"
-                       class="btn btn-outline-primary">
-                        View Workspace
-                    </a>
+                    <form asp-action="Select" asp-route-id="@workspace.Id" method="post"
+                          asp-antiforgery="true" class="workspace-card__select">
+                        <button type="submit" class="btn btn-outline-primary">View Workspace</button>
+                    </form>
 
                     <dialog id="deleteWorkspaceDialog-@workspace.Id"
                             class="workspace-delete-dialog">

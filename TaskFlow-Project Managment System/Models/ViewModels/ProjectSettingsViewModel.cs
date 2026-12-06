@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using Microsoft.AspNetCore.Mvc.Rendering;
 
 namespace TaskFlow_Project_Managment_System.Models.ViewModels
 {
@@ -16,10 +15,10 @@ namespace TaskFlow_Project_Managment_System.Models.ViewModels
         [Display(Name = "Description")]
         public string? Description { get; set; }
 
-        [Range(1, int.MaxValue, ErrorMessage = "Choose a workspace.")]
+        [Range(1, int.MaxValue, ErrorMessage = "The project's workspace is required.")]
         [Display(Name = "Workspace")]
         public int WorkspaceId { get; set; }
 
-        public IReadOnlyList<SelectListItem> Workspaces { get; set; } = [];
+        public string WorkspaceName { get; set; } = string.Empty;
     }
 }

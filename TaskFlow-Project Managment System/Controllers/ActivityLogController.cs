@@ -45,13 +45,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
             var allWorkspacesRequested = !clearFilters && Request.Query.ContainsKey("WorkspaceId") &&
                 !filters.WorkspaceId.HasValue;
 
-            if (!clearFilters && filters.WorkspaceId is int requestedId)
-            {
-                var allowed = filterSubmitted
-                    ? await _workspaceAccess.TrySelectAsync(requestedId)
-                    : await _workspaceAccess.GetAccessAsync(requestedId) is not null;
-                if (!allowed) return NotFound();
-            }
+            if (!clearFilters && filters.WorkspaceId is int requestedId &&
+                await _workspaceAccess.GetAccessAsync(requestedId) is null) return NotFound();
 
             if (clearFilters)
             {
@@ -334,10 +329,24 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
         private static string EscapeCsv(string? value)
         {
-            var escapedValue = (value ?? string.Empty)
-                .Replace("\"", "\"\"");
+            var text = value ?? string.Empty;
+            var firstContent = 0;
+            while (firstContent < text.Length &&
+                   (char.IsWhiteSpace(text[firstContent]) || char.IsControl(text[firstContent]) ||
+                    char.GetUnicodeCategory(text[firstContent]) == UnicodeCategory.Format))
+            {
+                firstContent++;
+            }
 
-            return $"\"{escapedValue}\"";
+            // Keep the original text, but force formula-like spreadsheet cells to display as text.
+            if ((firstContent < text.Length &&
+                 text[firstContent] is '=' or '+' or '-' or '@' or '\uFF1D' or '\uFF0B' or '\uFF0D' or '\uFF20') ||
+                text.AsSpan(0, firstContent).IndexOfAny('\t', '\r', '\n') >= 0)
+            {
+                text = "'" + text;
+            }
+
+            return $"\"{text.Replace("\"", "\"\"")}\"";
         }
     }
 }

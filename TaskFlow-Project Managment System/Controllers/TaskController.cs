@@ -1,40 +1,55 @@
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using TaskFlow_Project_Managment_System.Models;
+using Microsoft.AspNetCore.Mvc.Filters;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow_Project_Managment_System.Controllers;
 
 [Authorize]
-public class TaskController(TaskBL taskBL, UserManager<User> userManager) : Controller
+public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAccess) : Controller
 {
+    [NonAction]
+    public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+    {
+        if (await workspaceAccess.GetCurrentUserIdAsync() is null)
+        {
+            context.Result = Challenge();
+            return;
+        }
+
+        if (await workspaceAccess.GetSelectedWorkspaceIdAsync() is null)
+        {
+            context.Result = RedirectToAction("Index", "WorkSpace");
+            return;
+        }
+
+        await next();
+    }
+
     [HttpGet]
     public async Task<IActionResult> Create(int? projectId)
     {
+        if (!ModelState.IsValid) return BadRequest();
         var model = new TaskFormViewModel { ProjectId = projectId ?? 0 };
-        await taskBL.PopulateChoicesAsync(model);
-        return View("Form", model);
+        return await taskBL.PopulateChoicesAsync(model) ? View("Form", model) : NotFound();
     }
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(TaskFormViewModel model)
     {
-        var currentUser = await userManager.GetUserAsync(User);
-        if (currentUser is null) return Challenge();
+        model.Id = null;
         if (!ModelState.IsValid)
         {
-            await taskBL.PopulateChoicesAsync(model);
-            return View("Form", model);
+            return await taskBL.PopulateChoicesAsync(model) ? View("Form", model) : NotFound();
         }
 
-        var errors = await taskBL.SaveAsync(model, isEdit: false, currentUser.Id);
+        var errors = await taskBL.SaveAsync(model, isEdit: false);
+        if (errors is null) return NotFound();
         if (errors.Count > 0)
         {
             AddServiceErrors(errors);
-            await taskBL.PopulateChoicesAsync(model);
-            return View("Form", model);
+            return await taskBL.PopulateChoicesAsync(model) ? View("Form", model) : NotFound();
         }
         return RedirectToAction(nameof(Details), new { id = model.Id });
     }
@@ -47,25 +62,27 @@ public class TaskController(TaskBL taskBL, UserManager<User> userManager) : Cont
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(int id, TaskFormViewModel model)
+    public async Task<IActionResult> Edit([FromRoute] int id, TaskFormViewModel model)
     {
-        var currentUser = await userManager.GetUserAsync(User);
-        if (currentUser is null) return Challenge();
         if (id != model.Id) return BadRequest();
-        if (!ModelState.IsValid)
+
+        if (ModelState.IsValid)
         {
-            await taskBL.PopulateChoicesAsync(model);
-            return View("Form", model);
+            var errors = await taskBL.SaveAsync(model, isEdit: true);
+            if (errors is null) return NotFound();
+            if (errors.Count == 0) return RedirectToAction(nameof(Details), new { id });
+            AddServiceErrors(errors);
         }
 
-        var errors = await taskBL.SaveAsync(model, isEdit: true, currentUser.Id);
-        if (errors.Count > 0)
-        {
-            AddServiceErrors(errors);
-            await taskBL.PopulateChoicesAsync(model);
-            return View("Form", model);
-        }
-        return RedirectToAction(nameof(Details), new { id });
+        var current = await taskBL.GetEditModelAsync(id);
+        if (current is null) return NotFound();
+        if (model.ProjectId != current.ProjectId) return BadRequest("A task cannot change project through the edit form.");
+
+        model.Projects = current.Projects;
+        model.Columns = current.Columns;
+        model.Users = current.Users;
+        model.Labels = current.Labels;
+        return View("Form", model);
     }
 
     [HttpGet]
@@ -88,16 +105,17 @@ public class TaskController(TaskBL taskBL, UserManager<User> userManager) : Cont
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Archive(int id, int projectId)
     {
-        var currentUser = await userManager.GetUserAsync(User);
-        if (currentUser is null) return Challenge();
-        if (!await taskBL.ArchiveAsync(id, projectId, currentUser.Id)) return NotFound();
+        if (!await taskBL.ArchiveAsync(id, projectId)) return NotFound();
         return RedirectToAction(nameof(Details), new { id });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Restore(int id, int projectId)
     {
-        if (!await taskBL.RestoreAsync(id, projectId)) return BadRequest("The task cannot be restored while its project, board, or column is archived.");
+        var result = await taskBL.RestoreAsync(id, projectId);
+        if (result == TaskOperationResult.NotFound) return NotFound();
+        if (result == TaskOperationResult.Invalid)
+            return BadRequest("The task must be archived and its project, board, and column must be active before it can be restored.");
         return RedirectToAction(nameof(Details), new { id });
     }
 
@@ -105,23 +123,23 @@ public class TaskController(TaskBL taskBL, UserManager<User> userManager) : Cont
     public async Task<IActionResult> MoveProject(int id, int projectId, int columnId)
     {
         var result = await taskBL.MoveToProjectAsync(id, projectId, columnId);
-        if (!result.Success) return BadRequest(result.Error);
+        if (!result.Success) return result.Error is null ? NotFound() : BadRequest(result.Error);
         return RedirectToAction(nameof(Details), new { id });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> CopyTask(int id, int projectId, int columnId)
     {
-        var currentUser = await userManager.GetUserAsync(User);
-        if (currentUser is null) return Challenge();
-        var newTaskId = await taskBL.CopyToProjectAsync(id, projectId, columnId, currentUser.Id);
-        return newTaskId is null ? BadRequest("Could not copy the task to that project.") : RedirectToAction(nameof(Details), new { id = newTaskId });
+        var newTaskId = await taskBL.CopyToProjectAsync(id, projectId, columnId);
+        return newTaskId is null ? NotFound() : RedirectToAction(nameof(Details), new { id = newTaskId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> SetCustomField(int taskId, int fieldId, string? value)
     {
-        if (!await taskBL.SetCustomFieldAsync(taskId, fieldId, value)) return BadRequest();
+        var result = await taskBL.SetCustomFieldAsync(taskId, fieldId, value);
+        if (result == TaskOperationResult.NotFound) return NotFound();
+        if (result == TaskOperationResult.Invalid) return BadRequest();
         return RedirectToAction(nameof(Details), new { id = taskId });
     }
 
@@ -134,16 +152,19 @@ public class TaskController(TaskBL taskBL, UserManager<User> userManager) : Cont
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleSubtask(int id)
+    public async Task<IActionResult> ToggleSubtask(int id, int taskId)
     {
-        var taskId = await taskBL.ToggleSubtaskAsync(id);
-        return taskId is null ? NotFound() : RedirectToAction(nameof(Details), new { id = taskId });
+        if (!ModelState.IsValid || taskId <= 0) return BadRequest();
+        var parentId = await taskBL.ToggleSubtaskAsync(id, taskId);
+        return parentId is null ? NotFound() : RedirectToAction(nameof(Details), new { id = parentId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> UpdateSubtask(int taskId, int subtaskId, string title)
     {
-        if (!await taskBL.UpdateSubtaskAsync(taskId, subtaskId, title)) return BadRequest("The checklist item could not be updated.");
+        if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 200)
+            return BadRequest("Checklist item title must contain 1 to 200 characters.");
+        if (!await taskBL.UpdateSubtaskAsync(taskId, subtaskId, title)) return NotFound();
         return RedirectToAction(nameof(Details), new { id = taskId });
     }
 
@@ -157,20 +178,19 @@ public class TaskController(TaskBL taskBL, UserManager<User> userManager) : Cont
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> ReorderSubtask(int taskId, int subtaskId, int destinationPosition)
     {
-        if (!await taskBL.ReorderSubtaskAsync(taskId, subtaskId, destinationPosition)) return BadRequest();
+        if (!await taskBL.ReorderSubtaskAsync(taskId, subtaskId, destinationPosition)) return NotFound();
         return RedirectToAction(nameof(Details), new { id = taskId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> UploadAttachment(int taskId, IFormFile? file)
     {
-        var currentUser = await userManager.GetUserAsync(User);
-        if (currentUser is null) return Challenge();
-        if (file is null) return BadRequest("Choose a file to upload.");
         try
         {
-            var attachment = await taskBL.UploadAttachmentAsync(taskId, currentUser.Id, file);
-            if (attachment is null) return BadRequest("The file, task, or uploader is invalid. Check the allowed file types and size limit.");
+            var result = await taskBL.UploadAttachmentAsync(taskId, file);
+            if (result == TaskOperationResult.NotFound) return NotFound();
+            if (result == TaskOperationResult.Invalid)
+                return BadRequest(file is null ? "Choose a file to upload." : "Check the allowed file types and size limit.");
         }
         catch (InvalidOperationException exception) { return BadRequest(exception.Message); }
         return RedirectToAction(nameof(Details), new { id = taskId });
@@ -193,9 +213,9 @@ public class TaskController(TaskBL taskBL, UserManager<User> userManager) : Cont
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> AddComment(int taskId, string content)
     {
-        var currentUser = await userManager.GetUserAsync(User);
-        if (currentUser is null) return Challenge();
-        if (!await taskBL.AddCommentAsync(taskId, content, currentUser.Id)) return BadRequest();
+        var result = await taskBL.AddCommentAsync(taskId, content);
+        if (result == TaskOperationResult.NotFound) return NotFound();
+        if (result == TaskOperationResult.Invalid) return BadRequest();
         return RedirectToAction(nameof(Details), new { id = taskId });
     }
 
