@@ -1,6 +1,8 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
 using TaskFlow_Project_Managment_System.Models;
@@ -16,11 +18,17 @@ namespace TaskFlow_Project_Managment_System.Controllers
     {
         private readonly WorkFlowContext _context;
         private readonly WorkspaceAccessService _workspaceAccess;
+        private readonly WorkspaceInvitationService _invitations;
+        private readonly IWebHostEnvironment _environment;
+        private const string UnavailableInvitation = "This invitation is invalid, has expired, or is no longer available.";
 
-        public WorkSpaceController(WorkFlowContext context, WorkspaceAccessService workspaceAccess)
+        public WorkSpaceController(WorkFlowContext context, WorkspaceAccessService workspaceAccess,
+            WorkspaceInvitationService invitations, IWebHostEnvironment environment)
         {
             _context = context;
             _workspaceAccess = workspaceAccess;
+            _invitations = invitations;
+            _environment = environment;
         }
 
         [HttpGet]
@@ -71,8 +79,162 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 return NotFound();
             }
 
+            if ((await _workspaceAccess.GetAccessAsync(id))?.IsOwnerOrAdmin == true)
+            {
+                ViewData["CanManageInvitations"] = true;
+                workspace.Invitations = await _context.Set<WorkspaceInvitation>()
+                    .AsNoTracking()
+                    .Where(invitation => invitation.WorkspaceId == id)
+                    .OrderByDescending(invitation => invitation.CreatedAt)
+                    .ToListAsync();
+            }
+
             return View(workspace);
         }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> InviteMember(InviteMemberViewModel model, CancellationToken cancellationToken)
+        {
+            if (model.WorkspaceId <= 0) return BadRequest();
+            if (!ModelState.IsValid)
+            {
+                var access = await _workspaceAccess.GetAccessAsync(model.WorkspaceId);
+                if (access is null) return NotFound();
+                if (!access.IsOwnerOrAdmin) return Forbid();
+
+                TempData["InvitationError"] = "Enter a valid email address.";
+                return RedirectToAction(nameof(Details), new { id = model.WorkspaceId });
+            }
+
+            var (result, invitation) = await _invitations.PrepareAsync(model.WorkspaceId, model.Email.Trim(), cancellationToken);
+            if (result == InvitationManagementResult.NotFound) return NotFound();
+            if (result == InvitationManagementResult.Forbidden) return Forbid();
+            if (result == InvitationManagementResult.AlreadyHasAccess)
+            {
+                TempData["InvitationError"] = "This email already has access to this workspace.";
+            }
+            else if (invitation is null)
+            {
+                TempData["InvitationError"] = "The invitation could not be prepared. Please try again.";
+            }
+            else
+            {
+                var origin = _invitations.GetPublicOrigin();
+                if (origin is not null && await _invitations.SendAsync(invitation,
+                    token => Url.ActionLink(nameof(OpenInvitation), "WorkSpace", new { token }, origin.Scheme, origin.Authority),
+                    cancellationToken))
+                    TempData["InvitationSuccess"] = "Invitation email submitted for delivery.";
+                else
+                    TempData["InvitationError"] = "The invitation is pending, but email delivery could not be confirmed. Check the invitation email settings and submit the same address to retry.";
+            }
+
+            return RedirectToAction(nameof(Details), new { id = model.WorkspaceId });
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteInvitation(int workspaceId, int id, CancellationToken cancellationToken)
+        {
+            if (!ModelState.IsValid || workspaceId <= 0 || id <= 0) return BadRequest();
+
+            var result = await _invitations.CancelAsync(workspaceId, id, cancellationToken);
+            if (result == InvitationManagementResult.NotFound) return NotFound();
+            if (result == InvitationManagementResult.Forbidden) return Forbid();
+            if (result == InvitationManagementResult.Success)
+                TempData["InvitationSuccess"] = "Invitation canceled.";
+            else
+                TempData["InvitationError"] = "The invitation could not be canceled. Please try again.";
+
+            return RedirectToAction(nameof(Details), new { id = workspaceId });
+        }
+
+        [AllowAnonymous, HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> OpenInvitation([FromQuery] string? token, CancellationToken cancellationToken)
+        {
+            Response.Headers["Referrer-Policy"] = "no-referrer";
+            var invitation = await _invitations.FindPendingAsync(token, cancellationToken);
+            if (invitation is null)
+                return View(nameof(Invitation), new WorkspaceInvitationPageViewModel(Error: UnavailableInvitation));
+
+            var options = InvitationCookieOptions();
+            options.Expires = WorkspaceInvitationService.ExpiresAt(invitation);
+            Response.Cookies.Append(WorkspaceInvitationService.ContinuationCookie, token!, options);
+            return RedirectToAction(nameof(Invitation));
+        }
+
+        [AllowAnonymous, HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> Invitation(CancellationToken cancellationToken)
+        {
+            Response.Headers["Referrer-Policy"] = "no-referrer";
+            var token = Request.Cookies[WorkspaceInvitationService.ContinuationCookie];
+            var invitation = await _invitations.FindPendingAsync(token, cancellationToken);
+            if (invitation is null)
+            {
+                if (token is not null) ClearInvitation();
+                return View(new WorkspaceInvitationPageViewModel(Error: UnavailableInvitation));
+            }
+
+            if (User.Identity?.IsAuthenticated != true)
+                return View(new WorkspaceInvitationPageViewModel(AllowSignIn: true));
+
+            if (!_invitations.MatchesInvitee(await _workspaceAccess.GetCurrentUserAsync(), invitation))
+                return View(new WorkspaceInvitationPageViewModel(RequiresInvitedAccount: true));
+
+            return View(new WorkspaceInvitationPageViewModel(
+                WorkspaceName: invitation.WorkSpace.Name,
+                Proof: InvitationProof(token!),
+                Error: TempData["InvitationAcceptanceError"] as string));
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> AcceptInvitation([FromForm] string? proof, CancellationToken cancellationToken)
+        {
+            var token = Request.Cookies[WorkspaceInvitationService.ContinuationCookie];
+            if (token is null || !string.Equals(proof, InvitationProof(token), StringComparison.Ordinal))
+            {
+                TempData["InvitationAcceptanceError"] = "The invitation has changed. Review it before accepting.";
+                return RedirectToAction(nameof(Invitation));
+            }
+
+            var (result, workspaceId) = await _invitations.AcceptAsync(token, cancellationToken);
+            switch (result)
+            {
+                case InvitationAcceptanceResult.Accepted:
+                case InvitationAcceptanceResult.AlreadyHasAccess:
+                    ClearInvitation();
+                    await _workspaceAccess.TrySelectAsync(workspaceId);
+                    TempData["InvitationSuccess"] = result == InvitationAcceptanceResult.Accepted
+                        ? "You joined this workspace."
+                        : "You already have access to this workspace.";
+                    return RedirectToAction(nameof(Details), new { id = workspaceId });
+                case InvitationAcceptanceResult.Unavailable:
+                    ClearInvitation();
+                    break;
+                case InvitationAcceptanceResult.DifferentWorkspace:
+                    TempData["InvitationAcceptanceError"] = "You already belong to a different workspace. Leave it or have your membership transferred before accepting this invitation.";
+                    break;
+                case InvitationAcceptanceResult.Retry:
+                    TempData["InvitationAcceptanceError"] = "The invitation could not be accepted at this time. Please try again.";
+                    break;
+            }
+
+            return RedirectToAction(nameof(Invitation));
+        }
+
+        // Bind the form to the displayed invitation without putting its bearer token in the form.
+        private static string InvitationProof(string token) =>
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+
+        private CookieOptions InvitationCookieOptions() => new()
+        {
+            HttpOnly = true,
+            IsEssential = true,
+            SameSite = SameSiteMode.Lax,
+            Secure = !_environment.IsDevelopment() || Request.IsHttps,
+            Path = Url.Content("~/")
+        };
+
+        private void ClearInvitation() =>
+            Response.Cookies.Delete(WorkspaceInvitationService.ContinuationCookie, InvitationCookieOptions());
 
         [HttpGet]
         public async Task<IActionResult> Create()

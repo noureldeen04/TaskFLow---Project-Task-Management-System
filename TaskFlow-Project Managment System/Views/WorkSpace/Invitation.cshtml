@@ -1,0 +1,44 @@
+@model TaskFlow_Project_Managment_System.Models.ViewModels.WorkspaceInvitationPageViewModel
+@{
+    Layout = "_AuthLayout";
+    ViewData["Title"] = "Workspace invitation";
+}
+<section class="auth-card">
+    <h1>Workspace invitation</h1>
+
+    @if (Model.Error is string error)
+    {
+        <p class="alert alert-danger" role="alert">@error</p>
+    }
+
+    @if (Model.AllowSignIn)
+    {
+        <p class="auth-subtitle mb-4">Sign in or register with the email address that received this invitation.</p>
+        <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="@Url.Action("Invitation", "WorkSpace")"
+           class="btn auth-submit w-100">Sign in</a>
+        <div class="auth-footer-line">
+            New to TaskFlow? <a asp-controller="Account" asp-action="Register">Create an account</a>
+        </div>
+    }
+    else if (Model.RequiresInvitedAccount)
+    {
+        <p class="auth-subtitle mb-4">To accept, sign out and sign in with the confirmed account that received the invitation.</p>
+        <form asp-controller="Account" asp-action="Logout" method="post" asp-antiforgery="true">
+            <button type="submit" class="btn auth-submit w-100">Sign out</button>
+        </form>
+        <div class="auth-footer-line"><a asp-action="Index">Go to my workspaces</a></div>
+    }
+    else if (Model.Proof is string proof)
+    {
+        <p class="auth-subtitle mb-4">You’ve been invited to join <strong>@Model.WorkspaceName</strong>.</p>
+        <form asp-action="AcceptInvitation" method="post" asp-antiforgery="true">
+            <input type="hidden" name="proof" value="@proof" />
+            <button type="submit" class="btn auth-submit w-100">Accept invitation</button>
+        </form>
+        <div class="auth-footer-line"><a asp-action="Index">Go to my workspaces</a></div>
+    }
+    else
+    {
+        <a asp-controller="Home" asp-action="Index">Back to TaskFlow</a>
+    }
+</section>

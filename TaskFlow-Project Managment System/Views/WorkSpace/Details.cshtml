@@ -1,4 +1,5 @@
 ﻿@using TaskFlow_Project_Managment_System.Models.Enums
+@using TaskFlow_Project_Managment_System.Services
 @model TaskFlow_Project_Managment_System.Models.WorkSpace
 
 @{
@@ -414,85 +415,72 @@
             }
         </div>
 
-        <section class="workspace-invitations">
-            <header class="workspace-invitations__header">
-                <div>
-                    <h2>Invite Members</h2>
-                    <p class="tf-muted">Add new members to your Workspace.</p>
-                </div>
-            </header>
+        @if (TempData["InvitationError"] is string invitationError)
+        {
+            <div class="workspace-message workspace-message--error" role="alert">@invitationError</div>
+        }
 
-            @if (TempData["InvitationError"] is string invitationError)
-            {
-                <div class="workspace-message workspace-message--error" role="alert">
-                    @invitationError
-                </div>
-            }
+        @if (TempData["InvitationSuccess"] is string invitationSuccess)
+        {
+            <div class="workspace-message workspace-message--success" role="status">@invitationSuccess</div>
+        }
 
-            @if (TempData["InvitationSuccess"] is string invitationSuccess)
-            {
-                <div class="workspace-message workspace-message--success" role="status">
-                    @invitationSuccess
-                </div>
-            }
+        @if (ViewData["CanManageInvitations"] is true)
+        {
+            <section class="workspace-invitations">
+                <header class="workspace-invitations__header">
+                    <div>
+                        <h2>Invite Members</h2>
+                        <p class="tf-muted">Submit the same email again to resend a pending invitation.</p>
+                    </div>
+                </header>
 
-            <form asp-controller="WorkSpace"
-                  asp-action="InviteMember"
-                  method="post"
-                  class="workspace-invite-form">
-                @Html.AntiForgeryToken()
+                <form asp-controller="WorkSpace" asp-action="InviteMember" method="post"
+                      asp-antiforgery="true" class="workspace-invite-form">
+                    <input type="hidden" name="WorkspaceId" value="@Model.Id" />
+                    <label for="inviteEmail" class="visually-hidden">Email address</label>
+                    <input id="inviteEmail" name="Email" type="email" class="form-control tf-form-control"
+                           placeholder="Enter email address..." maxlength="250" required />
+                    <button type="submit" class="btn tf-btn-primary">
+                        <i class="bi bi-send-fill" aria-hidden="true"></i>
+                        Send Invite
+                    </button>
+                </form>
 
-                <input type="hidden" name="WorkspaceId" value="@Model.Id" />
-
-                <label for="inviteEmail" class="visually-hidden">Email address</label>
-                <input id="inviteEmail"
-                       name="Email"
-                       type="email"
-                       class="form-control tf-form-control"
-                       placeholder="Enter email address..."
-                       maxlength="250"
-                       required />
-
-                <button type="submit" class="btn tf-btn-primary">
-                    <i class="bi bi-send-fill" aria-hidden="true"></i>
-                    Send Invite
-                </button>
-            </form>
-
-            @if (Model.Invitations.Count > 0)
-            {
-                <div class="workspace-pending-invitations">
-                    <h3>Pending Invitations</h3>
-
-                    @foreach (var invitation in Model.Invitations.OrderByDescending(invitation => invitation.CreatedAt))
-                    {
-                        <article class="tf-card p-3 workspace-invitation-item">
-                            <div>
-                                <strong>@invitation.Email</strong>
-
-                                <span class="tf-badge tf-badge-warning">
-                                    @invitation.Status
-                                </span>
-                            </div>
-
-                            <form asp-controller="WorkSpace"
-                                  asp-action="DeleteInvitation"
-                                  method="post">
-                                @Html.AntiForgeryToken()
-                                <input type="hidden" name="id" value="@invitation.Id" />
-
-                                <button type="submit"
-                                        class="btn tf-btn-outline workspace-btn-delete workspace-icon-button"
-                                        aria-label="Remove invitation for @invitation.Email"
-                                        title="Remove invitation">
-                                    <i class="bi bi-trash" aria-hidden="true"></i>
-                                </button>
-                            </form>
-                        </article>
-                    }
-                </div>
-            }
-        </section>
+                @if (Model.Invitations.Count > 0)
+                {
+                    <div class="workspace-pending-invitations">
+                        <h3>Invitations</h3>
+                        @foreach (var invitation in Model.Invitations)
+                        {
+                            var status = WorkspaceInvitationService.DisplayStatus(invitation);
+                            <article class="tf-card p-3 workspace-invitation-item">
+                                <div>
+                                    <strong>@invitation.Email</strong>
+                                    <span class="tf-badge @(status == WorkspaceInvitationService.Pending ? "tf-badge-warning" : "tf-badge-primary")">
+                                        @status
+                                    </span>
+                                </div>
+                                @if (status == WorkspaceInvitationService.Pending)
+                                {
+                                    <form asp-controller="WorkSpace" asp-action="DeleteInvitation" method="post"
+                                          asp-antiforgery="true">
+                                        <input type="hidden" name="workspaceId" value="@Model.Id" />
+                                        <input type="hidden" name="id" value="@invitation.Id" />
+                                        <button type="submit"
+                                                class="btn tf-btn-outline workspace-btn-delete workspace-icon-button"
+                                                aria-label="Cancel invitation for @invitation.Email"
+                                                title="Cancel invitation">
+                                            <i class="bi bi-trash" aria-hidden="true"></i>
+                                        </button>
+                                    </form>
+                                }
+                            </article>
+                        }
+                    </div>
+                }
+            </section>
+        }
 
         <div class="workspace-activity">
             <h2>Recent Activity</h2>

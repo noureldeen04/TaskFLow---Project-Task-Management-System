@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Authorization;
@@ -22,14 +21,12 @@ public sealed class AccountController(
     SignInManager<User> signInManager,
     WorkFlowContext db,
     IDataProtectionProvider protectionProvider,
-    IAccountEmailSender emailSender,
     EmailOtpService emailOtpService,
     PasswordRecoveryService passwordRecoveryService,
     OtpRequestRateLimiter otpRateLimiter,
     WorkspaceAccessService workspaceAccess,
     IWebHostEnvironment environment,
-    ILogger<AccountController> logger,
-    IConfiguration configuration) : Controller
+    ILogger<AccountController> logger) : Controller
 {
     private const string DuplicateEmailMessage =
         "An account with this email address already exists. Sign in, reset your password, or request a new verification code if the address has not been verified yet.";
@@ -43,21 +40,19 @@ public sealed class AccountController(
         "If this address is eligible for password recovery, TaskFlow may send a new 6-digit code. If it does not arrive, wait a minute and try again.";
     private const string RecoveryStartAgainMessage = "Request a new password recovery code to continue.";
     private const string RecoveryCookiePath = "/Account";
-    private readonly IDataProtector _invitationProtector = protectionProvider.CreateProtector("TaskFlow.WorkspaceInvitation.v1");
     private readonly IDataProtector _verifyTicketProtector = protectionProvider.CreateProtector("TaskFlow.EmailOtpTicket.v1");
     private readonly IDataProtector _pendingRecoveryProtector = protectionProvider.CreateProtector("TaskFlow.PasswordRecovery.PendingEmail.v1");
     private readonly IDataProtector _recoveryAuthorizationProtector = protectionProvider.CreateProtector("TaskFlow.PasswordRecovery.Authorization.v1");
-    private static readonly TimeSpan InvitationLifetime = TimeSpan.FromDays(7);
     private static readonly TimeSpan VerifyTicketLifetime = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan PendingRecoveryLifetime = TimeSpan.FromMinutes(30);
 
     [AllowAnonymous, HttpGet]
     public async Task<IActionResult> Register(string? invitationToken = null)
     {
+        if (!string.IsNullOrWhiteSpace(invitationToken))
+            return RedirectToAction(nameof(WorkSpaceController.OpenInvitation), "WorkSpace", new { token = invitationToken });
         if (User.Identity?.IsAuthenticated == true)
             return await RedirectAuthenticatedUserAsync();
-        // Keep accepting legacy invitation URLs while workspace joining moves to its own flow.
-        _ = invitationToken;
         return View(new RegisterViewModel());
     }
 
@@ -439,39 +434,7 @@ public sealed class AccountController(
     }
 
     [Authorize, HttpGet]
-    public IActionResult Invite() => View(new WorkspaceInvitationViewModel());
-
-    [Authorize, HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Invite(WorkspaceInvitationViewModel model)
-    {
-        if (!ModelState.IsValid) return View(model);
-        var inviter = await userManager.GetUserAsync(User);
-        if (inviter?.WorkspaceId is not int workspaceId) return Forbid();
-
-        var workspace = await db.WorkSpaces.SingleOrDefaultAsync(item => item.Id == workspaceId);
-        if (workspace is null || (workspace.OwnerId != inviter.Id && inviter.WorkspaceRole != WorkspaceRole.Admin)) return Forbid();
-
-        var payload = new Invitation(model.Email.Trim(), workspaceId, DateTimeOffset.UtcNow.Add(InvitationLifetime));
-        var token = Protect(_invitationProtector, payload);
-        var inviteUrl = CreateAccountActionLink(nameof(Register), new { invitationToken = token });
-        if (inviteUrl is null) return StatusCode(StatusCodes.Status500InternalServerError);
-
-        try
-        {
-            await emailSender.SendAsync(
-                payload.Email,
-                "TaskFlow workspace invitation",
-                $"<p>You have been invited to join a TaskFlow workspace.</p><p><a href=\"{HtmlEncoder.Default.Encode(inviteUrl)}\">Accept invitation</a></p>");
-        }
-        catch (Exception exception)
-        {
-            logger.LogError("Workspace invitation email was not accepted from user {UserId}. Failure type: {FailureType}.", inviter.Id, exception.GetType().Name);
-            ModelState.AddModelError(string.Empty, "The invitation could not be sent. Check the email service configuration and try again.");
-            return View(model);
-        }
-
-        return View("InvitationSent");
-    }
+    public IActionResult Invite() => RedirectToAction(nameof(WorkSpaceController.Index), "WorkSpace");
 
     [AllowAnonymous, HttpGet]
     public IActionResult AccessDenied() => View();
@@ -716,6 +679,10 @@ public sealed class AccountController(
     {
         if (IsSafeReturnUrl(returnUrl)) return LocalRedirect(returnUrl!);
 
+        // The invitation link keeps the continuation separate from registration and the OTP ticket.
+        if (Request.Cookies.ContainsKey(WorkspaceInvitationService.ContinuationCookie))
+            return RedirectToAction(nameof(WorkSpaceController.Invitation), "WorkSpace");
+
         return await workspaceAccess.GetSelectedWorkspaceIdAsync() is int workspaceId
             ? RedirectToAction("Details", "WorkSpace", new { id = workspaceId })
             : RedirectToAction("Index", "WorkSpace");
@@ -729,20 +696,6 @@ public sealed class AccountController(
         return !string.Equals(path, Url.Action(nameof(Login)), StringComparison.OrdinalIgnoreCase) &&
                !string.Equals(path, Url.Action(nameof(Register)), StringComparison.OrdinalIgnoreCase) &&
                !string.Equals(path, Url.Action(nameof(Logout)), StringComparison.OrdinalIgnoreCase);
-    }
-
-    private string? CreateAccountActionLink(string action, object values)
-    {
-        var publicBaseUrl = configuration["Application:PublicBaseUrl"];
-        if (string.IsNullOrWhiteSpace(publicBaseUrl))
-            return Url.ActionLink(action, values: values);
-
-        if (!Uri.TryCreate(publicBaseUrl, UriKind.Absolute, out var publicUri) ||
-            (publicUri.Scheme != Uri.UriSchemeHttp && publicUri.Scheme != Uri.UriSchemeHttps) ||
-            publicUri.AbsolutePath != "/")
-            throw new InvalidOperationException("Application:PublicBaseUrl must be an absolute HTTP(S) origin without a path.");
-
-        return Url.ActionLink(action, "Account", values, publicUri.Scheme, publicUri.Authority);
     }
 
     private static bool IsUniqueConstraintViolation(DbUpdateException exception)
@@ -777,7 +730,6 @@ public sealed class AccountController(
     }
 
     private sealed record VerifyEmailTicket(string Email, DateTimeOffset ExpiresUtc);
-    private sealed record Invitation(string Email, int WorkspaceId, DateTimeOffset ExpiresUtc);
     private sealed record PendingRecoveryEmail(string Email, DateTimeOffset ExpiresUtc);
     private sealed record RecoveryAuthorizationCookie(int UserId, string Nonce, DateTimeOffset ExpiresUtc);
 }

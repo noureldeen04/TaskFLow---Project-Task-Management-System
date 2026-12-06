@@ -108,6 +108,7 @@ namespace TaskFlow_Project_Managment_System
 
             builder.Services.AddHttpContextAccessor();
             builder.Services.AddScoped<WorkspaceAccessService>();
+            builder.Services.AddScoped<WorkspaceInvitationService>();
 
             builder.Services.AddScoped<ProjectBL>();
             builder.Services.AddScoped<KanbanBL>();

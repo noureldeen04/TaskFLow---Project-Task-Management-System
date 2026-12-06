@@ -142,16 +142,20 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
         if (column is null) return null;
 
         var siblings = WorkspaceColumns(workspaceId, column.Board.ProjectId, column.BoardId);
-        var other = await siblings.FirstOrDefaultAsync(c => c.Order == column.Order + direction);
+        var neighbors = direction < 0
+            ? siblings.Where(c => c.Order < column.Order).OrderByDescending(c => c.Order)
+            : siblings.Where(c => c.Order > column.Order).OrderBy(c => c.Order);
+        var other = await neighbors.FirstOrDefaultAsync();
         if (other is not null)
         {
             // Use a spare order to avoid violating the unique board/order index while swapping.
             var oldOrder = column.Order;
+            var newOrder = other.Order;
             column.Order = await siblings.MaxAsync(c => c.Order) + 1;
             await db.SaveChangesAsync();
             other.Order = oldOrder;
             await db.SaveChangesAsync();
-            column.Order = oldOrder + direction;
+            column.Order = newOrder;
             await db.SaveChangesAsync();
         }
         await transaction.CommitAsync();

@@ -16,44 +16,63 @@ else {<div class="d-flex justify-content-between align-items-center mb-3"><h2 cl
 @section Scripts { <form id="kanban-token" class="d-none">@Html.AntiForgeryToken()</form><script>
 const csrf = document.querySelector('#kanban-token input[name="__RequestVerificationToken"]')?.value;
 const grid = document.querySelector('.kanban-grid');
-let dragged = null;
-let sourceColumnId;
+const dropZones = document.querySelectorAll('.kanban-drop');
+let drag = null;
+
+function finishDrag(restorePosition) {
+    const { card, source, nextSibling } = drag;
+    if (restorePosition) source.insertBefore(card, nextSibling);
+    card.classList.remove('is-dragging');
+    dropZones.forEach(zone => zone.classList.remove('is-over'));
+    drag = null;
+}
 
 document.querySelectorAll('.kanban-task').forEach(card => {
-    card.addEventListener('dragstart', () => {
-        dragged = card;
-        sourceColumnId = card.closest('.kanban-drop').dataset.column;
+    card.addEventListener('dragstart', event => {
+        if (drag) {
+            event.preventDefault();
+            return;
+        }
+        drag = { card, source: card.parentElement, nextSibling: card.nextSibling, pending: false };
         card.classList.add('is-dragging');
+    });
+    card.addEventListener('dragend', () => {
+        if (drag?.card === card && !drag.pending) finishDrag(true);
     });
 });
 
-document.querySelectorAll('.kanban-drop').forEach(zone => {
+dropZones.forEach(zone => {
     zone.addEventListener('dragover', event => {
-        if (!dragged) return;
+        if (!drag || drag.pending) return;
         event.preventDefault();
         zone.classList.add('is-over');
         const after = [...zone.querySelectorAll('.kanban-task:not(.is-dragging)')]
             .find(card => event.clientY < card.getBoundingClientRect().top + card.offsetHeight / 2);
-        zone.insertBefore(dragged, after || null);
+        zone.insertBefore(drag.card, after || null);
     });
     zone.addEventListener('dragleave', event => {
         if (!zone.contains(event.relatedTarget)) zone.classList.remove('is-over');
     });
     zone.addEventListener('drop', async event => {
+        if (!drag || drag.pending) return;
         event.preventDefault();
-        zone.classList.remove('is-over');
-        if (!dragged) return;
+        const { card, source } = drag;
+        if (card.parentElement !== zone) {
+            finishDrag(true);
+            return;
+        }
 
-        const card = dragged;
         const data = new URLSearchParams({
             taskId: card.dataset.task,
             projectId: grid.dataset.projectId,
             boardId: grid.dataset.boardId,
-            sourceColumnId: sourceColumnId,
+            sourceColumnId: source.dataset.column,
             columnId: zone.dataset.column,
             destinationPosition: [...zone.querySelectorAll('.kanban-task')].indexOf(card)
         });
-        dragged = null;
+        // The browser ends the drag before the server response arrives.
+        drag.pending = true;
+        zone.classList.remove('is-over');
 
         try {
             const response = await fetch('@Url.Action("MoveTask","Kanban")', {
@@ -65,11 +84,13 @@ document.querySelectorAll('.kanban-drop').forEach(zone => {
                 body: data
             });
             if (!response.ok || response.redirected) throw new Error();
-            card.classList.remove('is-dragging');
         } catch {
+            finishDrag(true);
             alert('Task could not be moved. The board will reload to show its saved order.');
             location.reload();
+            return;
         }
+        finishDrag(false);
     });
 });
 </script> }
