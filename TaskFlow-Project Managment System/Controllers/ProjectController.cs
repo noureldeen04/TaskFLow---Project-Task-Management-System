@@ -16,13 +16,15 @@ namespace TaskFlow_Project_Managment_System.Controllers
         private readonly WorkFlowContext _context;
         private readonly ILogger<ProjectController> _logger;
         private readonly UserManager<User> _userManager;
+        private readonly WorkspaceAccessService _workspaceAccess;
 
-        public ProjectController(ProjectBL projects, WorkFlowContext context, ILogger<ProjectController> logger, UserManager<User> userManager)
+        public ProjectController(ProjectBL projects, WorkFlowContext context, ILogger<ProjectController> logger, UserManager<User> userManager, WorkspaceAccessService workspaceAccess)
         {
             _projects = projects;
             _context = context;
             _logger = logger;
             _userManager = userManager;
+            _workspaceAccess = workspaceAccess;
         }
 
         [HttpGet]
@@ -30,45 +32,22 @@ namespace TaskFlow_Project_Managment_System.Controllers
             int? workspaceId,
             bool archived = false)
         {
-            if (!workspaceId.HasValue &&
-                Request.Cookies.TryGetValue(
-                    "SelectedWorkspaceId",
-                    out var cookieWorkspaceIdText) &&
-                int.TryParse(cookieWorkspaceIdText, out var cookieWorkspaceId))
-            {
-                workspaceId = cookieWorkspaceId;
-            }
-
-            ViewData["WorkspaceId"] = workspaceId;
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
+            if (!ModelState.IsValid) return BadRequest();
             ViewData["Archived"] = archived;
 
             try
             {
-                if (workspaceId.HasValue)
-                {
-                    var workspaceExists = await _context.WorkSpaces
-                        .AsNoTracking()
-                        .AnyAsync(workspace =>
-                            workspace.Id == workspaceId.Value &&
-                            workspace.OwnerId == 1);
+                if (workspaceId is int requestedId && await _workspaceAccess.GetAccessAsync(requestedId) is null)
+                    return NotFound();
 
-                    if (!workspaceExists)
-                    {
-                        return NotFound();
-                    }
-                }
+                var selectedId = workspaceId ?? await _workspaceAccess.GetSelectedWorkspaceIdAsync();
+                if (selectedId is not int activeId) return RedirectToAction("Index", "WorkSpace");
 
-                var projectsQuery = _context.Projects
+                ViewData["WorkspaceId"] = activeId;
+                var projects = await _context.Projects
                     .AsNoTracking()
-                    .Where(project => project.IsArchived == archived);
-
-                if (workspaceId.HasValue)
-                {
-                    projectsQuery = projectsQuery.Where(project =>
-                        project.WorkspaceId == workspaceId.Value);
-                }
-
-                var projects = await projectsQuery
+                    .Where(project => project.WorkspaceId == activeId && project.IsArchived == archived)
                     .OrderByDescending(project => project.CreatedAt)
                     .Select(project => new ProjectListItemViewModel
                     {

@@ -13,6 +13,10 @@
 
         <form asp-action="Create" method="post">
             <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+            @if (TempData["WorkspaceError"] is string workspaceError)
+            {
+                <div class="text-danger" role="alert">@workspaceError</div>
+            }
 
             <div class="mb-3">
                 <label asp-for="Name" class="form-label">Workspace name</label>
@@ -30,7 +34,8 @@
             </div>
 
             <div class="workspace-form-card__actions">
-                <a asp-action="Index" class="btn btn-outline-secondary">Cancel</a>
+                <a asp-controller="@(ViewData["HasAccessibleWorkspaces"] is true ? "WorkSpace" : "Home")"
+                   asp-action="Index" class="btn btn-outline-secondary">Cancel</a>
                 <button type="submit" class="btn btn-primary">Create</button>
             </div>
         </form>

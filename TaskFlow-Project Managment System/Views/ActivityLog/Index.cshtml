@@ -70,9 +70,10 @@
             <form asp-controller="ActivityLog"
                   asp-action="Export"
                   method="get">
-                <input type="hidden"
-                       name="WorkspaceId"
-                       value="@Model.WorkspaceId" />
+                @if (Model.WorkspaceId.HasValue || ViewData["AllWorkspacesRequested"] is true)
+                {
+                    <input type="hidden" name="WorkspaceId" value="@Model.WorkspaceId" />
+                }
 
                 <input type="hidden"
                        name="Action"

@@ -1,0 +1,34 @@
+@model VerifyEmailViewModel
+@{
+    ViewData["Title"] = "Verify your email";
+    var emailHint = ViewData["EmailHint"] as string ?? "your email address";
+}
+<section class="auth-card auth-card-wide">
+    <div class="auth-eyebrow">Verify email</div>
+    <h1>Check your inbox</h1>
+    <p class="auth-subtitle mb-4">Enter the 6-digit code sent to @emailHint. The code expires in 5 minutes.</p>
+    @if (ViewBag.StatusMessage is string statusMessage)
+    {
+        <p class="alert alert-info" role="status">@statusMessage</p>
+    }
+    else if (TempData["StatusMessage"] is string tempStatusMessage)
+    {
+        <p class="alert alert-info" role="status">@tempStatusMessage</p>
+    }
+    <form asp-action="VerifyEmail" method="post">
+        <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+        <input asp-for="Ticket" type="hidden" />
+        <div class="mb-4">
+            <label asp-for="Code" class="form-label"></label>
+            <input asp-for="Code" class="form-control" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" />
+            <span asp-validation-for="Code" class="text-danger"></span>
+        </div>
+        <button type="submit" class="btn auth-submit w-100">Verify email</button>
+    </form>
+    <form asp-action="ResendCode" method="post" class="mt-3">
+        <input type="hidden" name="ticket" value="@Model.Ticket" />
+        <button type="submit" class="btn btn-link p-0">Send a new code</button>
+    </form>
+    <div class="auth-footer-line"><a asp-action="Login">Back to sign in</a></div>
+</section>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
@@ -16,6 +17,14 @@ namespace TaskFlow_Project_Managment_System
             var builder = WebApplication.CreateBuilder(args);
 
             builder.Services.AddControllersWithViews();
+            builder.Services.AddAuthorization(options =>
+            {
+                // Secure by default: every endpoint requires an authenticated user
+                // unless it explicitly opts out with [AllowAnonymous].
+                options.FallbackPolicy = new AuthorizationPolicyBuilder()
+                    .RequireAuthenticatedUser()
+                    .Build();
+            });
             builder.Services.AddMemoryCache();
             builder.Services.AddSignalR();
             var defaultConnection = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -80,6 +89,26 @@ namespace TaskFlow_Project_Managment_System
                 .ValidateOnStart();
             builder.Services.AddTransient<IAccountEmailSender, SmtpAccountEmailSender>();
 
+            var otpSecret = builder.Configuration["Otp:HmacSecret"];
+            var smtpPassword = builder.Configuration["Smtp:Password"];
+            if (!string.IsNullOrWhiteSpace(otpSecret) &&
+                string.Equals(otpSecret, smtpPassword, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "Otp:HmacSecret must be a dedicated secret and must not reuse the SMTP password.");
+            }
+
+            builder.Services.AddSingleton<IValidateOptions<OtpOptions>, OtpOptionsValidator>();
+            builder.Services.AddOptions<OtpOptions>()
+                .BindConfiguration("Otp")
+                .ValidateOnStart();
+            builder.Services.AddSingleton<OtpRequestRateLimiter>();
+            builder.Services.AddScoped<EmailOtpService>();
+            builder.Services.AddScoped<PasswordRecoveryService>();
+
+            builder.Services.AddHttpContextAccessor();
+            builder.Services.AddScoped<WorkspaceAccessService>();
+
             builder.Services.AddScoped<ProjectBL>();
             builder.Services.AddScoped<KanbanBL>();
             builder.Services.AddScoped<TaskBL>();
@@ -96,7 +125,7 @@ namespace TaskFlow_Project_Managment_System
             app.UseAuthentication();
             app.UseAuthorization();
 
-            app.MapStaticAssets();
+            app.MapStaticAssets().AllowAnonymous();
 
             app.MapControllerRoute(
                     name: "default",

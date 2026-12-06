@@ -1,13 +1,13 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
 using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Models.Entities;
 using TaskFlow_Project_Managment_System.Models.Enums;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
+using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow_Project_Managment_System.Controllers
 {
@@ -15,27 +15,27 @@ namespace TaskFlow_Project_Managment_System.Controllers
     public class WorkSpaceController : Controller
     {
         private readonly WorkFlowContext _context;
-        private readonly UserManager<User> _userManager;
+        private readonly WorkspaceAccessService _workspaceAccess;
 
-        public WorkSpaceController(WorkFlowContext context, UserManager<User> userManager)
+        public WorkSpaceController(WorkFlowContext context, WorkspaceAccessService workspaceAccess)
         {
             _context = context;
-            _userManager = userManager;
+            _workspaceAccess = workspaceAccess;
         }
 
         [HttpGet]
         public async Task<IActionResult> Index()
         {
-            var user = await _userManager.GetUserAsync(User);
-            if (user is null) return Challenge();
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
 
-            var workspaces = await _context.WorkSpaces
+            var workspaces = await (await _workspaceAccess.QueryAccessibleWorkspacesAsync())
                 .AsNoTracking()
-                .Where(workspace => workspace.OwnerId == user.Id || workspace.Id == user.WorkspaceId)
                 .Include(workspace => workspace.Teams)
                 .Include(workspace => workspace.Projects)
                 .OrderByDescending(workspace => workspace.CreatedAt)
                 .ToListAsync();
+
+            if (workspaces.Count == 0) return RedirectToAction(nameof(Create));
 
             return View(workspaces);
         }
@@ -43,43 +43,17 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [HttpGet]
         public async Task<IActionResult> Select(int id)
         {
-            var user = await _userManager.GetUserAsync(User);
-            if (user is null) return Challenge();
-
-            var workspaceExists = await _context.WorkSpaces
-                .AsNoTracking()
-                .AnyAsync(workspace =>
-                    workspace.Id == id &&
-                    (workspace.OwnerId == user.Id || workspace.Id == user.WorkspaceId));
-
-            if (!workspaceExists)
-            {
-                return NotFound();
-            }
-
-            Response.Cookies.Append(
-                "SelectedWorkspaceId",
-                id.ToString(),
-                new CookieOptions
-                {
-                    Expires = DateTimeOffset.UtcNow.AddDays(30),
-                    HttpOnly = true,
-                    IsEssential = true,
-                    SameSite = SameSiteMode.Lax,
-                    Secure = Request.IsHttps,
-                    Path = "/"
-                });
-
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
+            if (!await _workspaceAccess.TrySelectAsync(id)) return NotFound();
             return RedirectToAction(nameof(Details), new { id });
         }
 
         [HttpGet]
         public async Task<IActionResult> Details(int id)
         {
-            var user = await _userManager.GetUserAsync(User);
-            if (user is null) return Challenge();
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
 
-            var workspace = await _context.WorkSpaces
+            var workspace = await (await _workspaceAccess.QueryAccessibleWorkspacesAsync())
                 .AsNoTracking()
                 .Include(workspace => workspace.Members)
                 .Include(workspace => workspace.Projects)
@@ -88,9 +62,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
                         .ThenInclude(teamMember => teamMember.User)
                 .Include(workspace => workspace.ActivityLogs)
                     .ThenInclude(activity => activity.User)
-                .FirstOrDefaultAsync(workspace =>
-                    workspace.Id == id &&
-                    (workspace.OwnerId == user.Id || workspace.Id == user.WorkspaceId));
+                .FirstOrDefaultAsync(workspace => workspace.Id == id);
 
             if (workspace == null)
             {
@@ -103,7 +75,9 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [HttpGet]
         public async Task<IActionResult> Create()
         {
-            if (await _userManager.GetUserAsync(User) is null) return Challenge();
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
+            var accessibleWorkspaces = await _workspaceAccess.QueryAccessibleWorkspacesAsync();
+            ViewData["HasAccessibleWorkspaces"] = await accessibleWorkspaces.AnyAsync();
             return View(new CreateWorkspaceViewModel());
         }
 
@@ -119,7 +93,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 return RedirectToAction(nameof(Index));
             }
 
-            var user = await _userManager.GetUserAsync(User);
+            var user = await _workspaceAccess.GetCurrentUserAsync();
             if (user is null) return Challenge();
 
             var workspace = new WorkSpace
@@ -151,13 +125,13 @@ namespace TaskFlow_Project_Managment_System.Controllers
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
 
-            return RedirectToAction(nameof(Details), new { id = workspace.Id });
+            return RedirectToAction(nameof(Select), new { id = workspace.Id });
         }
 
         [HttpGet]
         public async Task<IActionResult> Edit(int id)
         {
-            var user = await _userManager.GetUserAsync(User);
+            var user = await _workspaceAccess.GetCurrentUserAsync();
             if (user is null) return Challenge();
 
             var workspace = await _context.WorkSpaces
@@ -189,7 +163,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 return View(model);
             }
 
-            var user = await _userManager.GetUserAsync(User);
+            var user = await _workspaceAccess.GetCurrentUserAsync();
             if (user is null) return Challenge();
 
             var workspace = await _context.WorkSpaces
@@ -225,7 +199,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
-            var user = await _userManager.GetUserAsync(User);
+            var user = await _workspaceAccess.GetCurrentUserAsync();
             if (user is null) return Challenge();
 
             var workspace = await _context.WorkSpaces
@@ -257,16 +231,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
             _context.WorkSpaces.Remove(workspace);
             await _context.SaveChangesAsync();
 
-            if (Request.Cookies.TryGetValue(
-                    "SelectedWorkspaceId",
-                    out var savedWorkspaceId) &&
-                int.TryParse(savedWorkspaceId, out var selectedWorkspaceId) &&
-                selectedWorkspaceId == id)
-            {
-                Response.Cookies.Delete(
-                    "SelectedWorkspaceId",
-                    new CookieOptions { Path = "/" });
-            }
+            _workspaceAccess.ForgetSelectionIfMatches(id);
 
             return RedirectToAction(nameof(Index));
         }

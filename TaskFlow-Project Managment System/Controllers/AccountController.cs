@@ -9,7 +9,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using TaskFlow_Project_Managment_System.Context;
 using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Models.Enums;
@@ -24,17 +23,35 @@ public sealed class AccountController(
     WorkFlowContext db,
     IDataProtectionProvider protectionProvider,
     IAccountEmailSender emailSender,
+    EmailOtpService emailOtpService,
+    PasswordRecoveryService passwordRecoveryService,
+    OtpRequestRateLimiter otpRateLimiter,
+    WorkspaceAccessService workspaceAccess,
+    IWebHostEnvironment environment,
     ILogger<AccountController> logger,
-    IMemoryCache resendCache,
     IConfiguration configuration) : Controller
 {
-    private readonly IDataProtector _setupProtector = protectionProvider.CreateProtector("TaskFlow.AccountSetup.v1");
+    private const string DuplicateEmailMessage =
+        "An account with this email address already exists. Sign in, reset your password, or request a new verification code if the address has not been verified yet.";
+    private const string InvalidCodeMessage =
+        "That code is not valid or has expired. Request a new code if needed.";
+    private const string PendingRecoveryCookieName = "TaskFlow.RecoveryEmail";
+    private const string RecoveryAuthorizationCookieName = "TaskFlow.RecoveryAuthorization";
+    private const string GenericRecoveryRequestMessage =
+        "If an account exists for that address, TaskFlow may send a 6-digit recovery code. If it does not arrive, wait a minute and try again.";
+    private const string GenericRecoveryResendMessage =
+        "If this address is eligible for password recovery, TaskFlow may send a new 6-digit code. If it does not arrive, wait a minute and try again.";
+    private const string RecoveryStartAgainMessage = "Request a new password recovery code to continue.";
+    private const string RecoveryCookiePath = "/Account";
     private readonly IDataProtector _invitationProtector = protectionProvider.CreateProtector("TaskFlow.WorkspaceInvitation.v1");
-    private static readonly TimeSpan SetupLifetime = TimeSpan.FromDays(3);
+    private readonly IDataProtector _verifyTicketProtector = protectionProvider.CreateProtector("TaskFlow.EmailOtpTicket.v1");
+    private readonly IDataProtector _pendingRecoveryProtector = protectionProvider.CreateProtector("TaskFlow.PasswordRecovery.PendingEmail.v1");
+    private readonly IDataProtector _recoveryAuthorizationProtector = protectionProvider.CreateProtector("TaskFlow.PasswordRecovery.Authorization.v1");
     private static readonly TimeSpan InvitationLifetime = TimeSpan.FromDays(7);
-    private static readonly TimeSpan ConfirmationResendCooldown = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan VerifyTicketLifetime = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan PendingRecoveryLifetime = TimeSpan.FromMinutes(30);
 
-    [HttpGet]
+    [AllowAnonymous, HttpGet]
     public async Task<IActionResult> Register(string? invitationToken = null)
     {
         if (User.Identity?.IsAuthenticated == true)
@@ -44,7 +61,7 @@ public sealed class AccountController(
         return View(new RegisterViewModel());
     }
 
-    [HttpPost, ValidateAntiForgeryToken]
+    [AllowAnonymous, HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Register(RegisterViewModel model)
     {
         model.Email = model.Email?.Trim() ?? string.Empty;
@@ -52,10 +69,16 @@ public sealed class AccountController(
 
         if (!ModelState.IsValid) return View(model);
 
+        if (!IsOtpRequestAllowed())
+        {
+            ModelState.AddModelError(string.Empty, "Too many verification requests. Please try again later.");
+            return View(model);
+        }
+
         // Check the stored email as well as Identity's normalized-email validator. Older users may
         // not have NormalizedEmail populated yet.
         if (await FindUserByEmailAsync(model.Email) is not null)
-            return RegistrationPending(model.Email);
+            return DuplicateEmail(model);
 
         var user = new User
         {
@@ -73,102 +96,139 @@ public sealed class AccountController(
         catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception))
         {
             // A parallel registration may have inserted the same normalized username after
-            // the email lookup. Return the same neutral response used for existing accounts.
-            return RegistrationPending(model.Email);
+            // the email lookup. Never create a duplicate account.
+            return DuplicateEmail(model);
         }
 
         if (!createResult.Succeeded)
         {
             if (createResult.Errors.Any(error => error.Code is "DuplicateEmail" or "DuplicateUserName"))
-                return RegistrationPending(model.Email);
+                return DuplicateEmail(model);
 
             foreach (var error in createResult.Errors) ModelState.AddModelError(string.Empty, error.Description);
             return View(model);
         }
 
-        // New accounts remain outside every workspace until the separate workspace workflow runs.
-        var setup = new AccountSetup(user.Email!, null, null, DateTimeOffset.UtcNow.Add(SetupLifetime));
-        var setupToken = Protect(_setupProtector, setup);
-        if (TryAcquireConfirmationSend(user.Email!))
-        {
-            try
-            {
-                await SendConfirmationAsync(user, setupToken);
-            }
-            catch (Exception exception)
-            {
-                logger.LogError(
-                    "Confirmation email was not accepted for user {UserId}. Failure type: {FailureType}.",
-                    user.Id,
-                    exception.GetType().Name);
-            }
-        }
+        await RequestRegistrationCodeSafeAsync(user);
 
-        return RegistrationPending(model.Email);
+        TempData["StatusMessage"] = "Account created. Enter the 6-digit code from your email to verify your address.";
+        return RedirectToAction(nameof(VerifyEmail), new { ticket = CreateVerifyTicket(model.Email) });
     }
 
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> ResendConfirmation(ResendConfirmationViewModel model)
+    [AllowAnonymous, HttpGet]
+    public IActionResult VerifyEmail(string? ticket)
+    {
+        if (!TryReadVerifyTicket(ticket, out var ticketData))
+        {
+            TempData["StatusMessage"] = "Request a new verification code to continue.";
+            return RedirectToAction(nameof(ResendVerification));
+        }
+
+        ViewData["EmailHint"] = MaskEmail(ticketData.Email);
+        return View(new VerifyEmailViewModel { Ticket = ticket! });
+    }
+
+    [AllowAnonymous, HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> VerifyEmail(VerifyEmailViewModel model)
+    {
+        if (!TryReadVerifyTicket(model.Ticket, out var ticketData))
+        {
+            TempData["StatusMessage"] = "Your verification session expired. Request a new code.";
+            return RedirectToAction(nameof(ResendVerification));
+        }
+
+        ViewData["EmailHint"] = MaskEmail(ticketData.Email);
+        if (!ModelState.IsValid) return View(model);
+
+        var user = await FindUserByEmailAsync(ticketData.Email);
+        if (user is null)
+        {
+            ModelState.AddModelError(string.Empty, InvalidCodeMessage);
+            return View(model);
+        }
+
+        var outcome = await VerifyRegistrationCodeSafeAsync(user, model.Code);
+        switch (outcome)
+        {
+            case OtpVerificationOutcome.Success:
+                TempData["StatusMessage"] = "Your email has been verified. Sign in to continue.";
+                return RedirectToAction(nameof(Login));
+            case OtpVerificationOutcome.AlreadyConfirmed:
+                TempData["StatusMessage"] = "Your email is already verified. Sign in to continue.";
+                return RedirectToAction(nameof(Login));
+            default:
+                // Invalid, expired, exhausted and failed states deliberately produce the same
+                // message so callers cannot learn how close a guess was or whether a code existed.
+                ModelState.AddModelError(string.Empty, InvalidCodeMessage);
+                return View(model);
+        }
+    }
+
+    [AllowAnonymous, HttpGet]
+    public IActionResult ResendVerification() => View(new ResendVerificationViewModel());
+
+    [AllowAnonymous, HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResendVerification(ResendVerificationViewModel model)
     {
         model.Email = model.Email?.Trim() ?? string.Empty;
-        if (!ModelState.IsValid) return View("RegistrationPending", model);
+        if (!ModelState.IsValid) return View(model);
 
-        if (TryAcquireConfirmationSend(model.Email))
+        if (!IsOtpRequestAllowed())
         {
-            try
-            {
-                var user = await FindUserByEmailAsync(model.Email);
-                if (user is not null && !user.EmailConfirmed && !string.IsNullOrWhiteSpace(user.Email))
-                {
-                    var setup = new AccountSetup(
-                        user.Email,
-                        null,
-                        null,
-                        DateTimeOffset.UtcNow.Add(SetupLifetime));
-                    await SendConfirmationAsync(user, Protect(_setupProtector, setup));
-                }
-            }
-            catch (Exception exception)
-            {
-                logger.LogError("Confirmation resend failed. Failure type: {FailureType}.", exception.GetType().Name);
-            }
+            ViewBag.StatusMessage = "Too many verification requests. Please try again later.";
+            return View(model);
         }
 
-        ViewBag.StatusMessage = "Your request was received. If this address belongs to an unconfirmed account, TaskFlow may send a confirmation link, but we cannot confirm that it reached your inbox. If it does not arrive, you can request another after a short wait.";
-        return View("RegistrationPending", model);
+        // The ticket is created for every request, whether or not the address exists, so the
+        // response does not reveal account existence.
+        var ticket = CreateVerifyTicket(model.Email);
+        var user = await FindUserByEmailAsync(model.Email);
+        if (user is not null && !user.EmailConfirmed)
+            await RequestRegistrationCodeSafeAsync(user);
+
+        TempData["StatusMessage"] = "If an unconfirmed account matches that address, TaskFlow may send a new 6-digit code. If it does not arrive, wait a minute and try again.";
+        return RedirectToAction(nameof(VerifyEmail), new { ticket });
     }
 
-    [HttpGet]
-    public async Task<IActionResult> ConfirmEmail(string userId, string code, string setup)
+    [AllowAnonymous, HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResendCode([FromForm] string? ticket)
     {
-        var user = await userManager.FindByIdAsync(userId);
-        if (user is null || !TryDecode(code, out var decodedCode) || !TryUnprotect(_setupProtector, setup, out AccountSetup? setupData) ||
-            setupData is null || setupData.ExpiresUtc < DateTimeOffset.UtcNow ||
-            !string.Equals(setupData.Email, user.Email, StringComparison.OrdinalIgnoreCase))
-            return View("AccountLinkInvalid");
-
-        var result = await userManager.ConfirmEmailAsync(user, decodedCode);
-        if (!result.Succeeded) return View("AccountLinkInvalid");
-
-        try
+        if (!TryReadVerifyTicket(ticket, out var ticketData))
         {
-            // Older confirmation links may still contain workspace setup data. New registration
-            // links contain neither value and only confirm the email.
-            if (!string.IsNullOrWhiteSpace(setupData.NewWorkspaceName) ||
-                !string.IsNullOrWhiteSpace(setupData.InvitationToken))
-                await CompleteWorkspaceSetupAsync(user, setupData);
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception, "Unable to complete workspace setup for user {UserId}.", user.Id);
-            return View("WorkspaceSetupFailed");
+            TempData["StatusMessage"] = "Request a new verification code to continue.";
+            return RedirectToAction(nameof(ResendVerification));
         }
 
-        TempData["StatusMessage"] = "Your email has been confirmed. You can sign in now.";
-        return RedirectToAction(nameof(Login));
+        if (!IsOtpRequestAllowed())
+        {
+            TempData["StatusMessage"] = "Too many verification requests. Please try again later.";
+            return RedirectToAction(nameof(VerifyEmail), new { ticket });
+        }
+
+        var user = await FindUserByEmailAsync(ticketData.Email);
+        if (user is not null && !user.EmailConfirmed)
+            await RequestRegistrationCodeSafeAsync(user);
+
+        TempData["StatusMessage"] = "If this address still needs verification, TaskFlow may send a new 6-digit code. If it does not arrive, wait a minute and try again.";
+        return RedirectToAction(nameof(VerifyEmail), new { ticket });
     }
 
-    [HttpGet]
+    [AllowAnonymous, HttpGet]
+    public async Task<IActionResult> ConfirmEmail(string? userId, string? code, string? setup)
+    {
+        // Legacy confirmation links no longer change state on GET. They simply hand the account
+        // owner to the OTP flow; the email is not confirmed until a valid code is submitted.
+        _ = code;
+        _ = setup;
+
+        var user = int.TryParse(userId, out _) ? await userManager.FindByIdAsync(userId) : null;
+        if (user?.Email is null) return View("AccountLinkInvalid");
+
+        TempData["StatusMessage"] = "This link no longer confirms your email automatically. Request a 6-digit code below to finish verifying this address.";
+        return RedirectToAction(nameof(VerifyEmail), new { ticket = CreateVerifyTicket(user.Email) });
+    }
+
+    [AllowAnonymous, HttpGet]
     public async Task<IActionResult> Login(string? returnUrl = null)
     {
         if (User.Identity?.IsAuthenticated == true)
@@ -176,7 +236,7 @@ public sealed class AccountController(
         return View(new LoginViewModel { ReturnUrl = returnUrl });
     }
 
-    [HttpPost, ValidateAntiForgeryToken]
+    [AllowAnonymous, HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Login(LoginViewModel model)
     {
         if (!ModelState.IsValid) return View(model);
@@ -202,7 +262,7 @@ public sealed class AccountController(
         }
         if (result.Succeeded)
         {
-            return RedirectToUserDestination(user, model.ReturnUrl);
+            return await RedirectToUserDestinationAsync(model.ReturnUrl);
         }
 
         ModelState.AddModelError(string.Empty, "Invalid sign-in attempt. If needed, use password setup to regain access.");
@@ -216,59 +276,166 @@ public sealed class AccountController(
         return RedirectToAction("Index", "Home");
     }
 
-    [HttpGet]
+    [AllowAnonymous, HttpGet]
     public IActionResult ForgotPassword() => View(new ForgotPasswordViewModel());
 
-    [HttpPost, ValidateAntiForgeryToken]
+    [AllowAnonymous, HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> ForgotPassword(ForgotPasswordViewModel model)
     {
+        model.Email = model.Email?.Trim() ?? string.Empty;
         if (!ModelState.IsValid) return View(model);
 
-        var user = await FindUserByEmailAsync(model.Email);
-        if (user is not null && !string.IsNullOrWhiteSpace(user.Email))
+        if (!IsOtpRequestAllowed())
         {
-            try
-            {
-                var token = await userManager.GeneratePasswordResetTokenAsync(user);
-                await SendPasswordSetupAsync(user, token);
-            }
-            catch (Exception exception)
-            {
-                // Keep the response identical for missing users, incompatible hashes, and email failures.
-            logger.LogError("Password setup email was not accepted for user {UserId}. Failure type: {FailureType}.", user.Id, exception.GetType().Name);
-            }
-        }
-
-        return View("PasswordSetupPending");
-    }
-
-    [HttpGet]
-    public IActionResult ResetPassword(string userId, string code)
-    {
-        if (!TryDecode(code, out var decoded)) return View("AccountLinkInvalid");
-        return View(new ResetPasswordViewModel { UserId = userId, Token = decoded });
-    }
-
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> ResetPassword(ResetPasswordViewModel model)
-    {
-        if (!ModelState.IsValid) return View(model);
-
-        var user = await userManager.FindByIdAsync(model.UserId);
-        if (user is null) return View("AccountLinkInvalid");
-
-        // Password reset is explicit and email-token verified. It does not attempt to identify or
-        // disclose the legacy PasswordHash format, and it does not alter hashes before redemption.
-        user.UserName = user.Email;
-        user.EmailConfirmed = true;
-        var result = await userManager.ResetPasswordAsync(user, model.Token, model.Password);
-        if (!result.Succeeded)
-        {
-            foreach (var error in result.Errors) ModelState.AddModelError(string.Empty, error.Description);
+            ViewBag.StatusMessage = "Too many verification requests. Please try again later.";
             return View(model);
         }
 
-        return View("PasswordSetupComplete");
+        var user = await FindUserByEmailAsync(model.Email);
+        if (user is not null && !string.IsNullOrWhiteSpace(user.Email))
+            await RequestPasswordRecoveryCodeSafeAsync(user);
+
+        // The pending-email cookie is issued for every request so the next page and the
+        // response do not disclose whether the account exists.
+        SetPendingRecoveryCookie(model.Email);
+        TempData["StatusMessage"] = GenericRecoveryRequestMessage;
+        return RedirectToAction(nameof(VerifyRecoveryCode));
+    }
+
+    [AllowAnonymous, HttpGet]
+    public IActionResult VerifyRecoveryCode()
+    {
+        if (!TryReadPendingRecoveryEmail(out var email))
+        {
+            TempData["StatusMessage"] = RecoveryStartAgainMessage;
+            return RedirectToAction(nameof(ForgotPassword));
+        }
+
+        ViewData["EmailHint"] = MaskEmail(email);
+        return View(new PasswordRecoveryOtpViewModel());
+    }
+
+    [AllowAnonymous, HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> VerifyRecoveryCode(PasswordRecoveryOtpViewModel model)
+    {
+        if (!TryReadPendingRecoveryEmail(out var email))
+        {
+            TempData["StatusMessage"] = RecoveryStartAgainMessage;
+            return RedirectToAction(nameof(ForgotPassword));
+        }
+
+        ViewData["EmailHint"] = MaskEmail(email);
+        if (!ModelState.IsValid) return View(model);
+
+        var user = await FindUserByEmailAsync(email);
+        if (user is null)
+        {
+            ModelState.AddModelError(string.Empty, InvalidCodeMessage);
+            return View(model);
+        }
+
+        var outcome = await VerifyPasswordRecoveryCodeSafeAsync(user, model.Code);
+        if (outcome != OtpVerificationOutcome.Success)
+        {
+            // Expired, exhausted, invalid and internal failures share one message.
+            ModelState.AddModelError(string.Empty, InvalidCodeMessage);
+            return View(model);
+        }
+
+        var authorization = await CreatePasswordRecoveryAuthorizationSafeAsync(user);
+        if (authorization is null)
+        {
+            ModelState.AddModelError(string.Empty, "We could not complete verification. Request a new code and try again.");
+            return View(model);
+        }
+
+        ClearPendingRecoveryCookie();
+        SetRecoveryAuthorizationCookie(user.Id, authorization);
+        return RedirectToAction(nameof(ResetPassword));
+    }
+
+    [AllowAnonymous, HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResendRecoveryCode()
+    {
+        if (!TryReadPendingRecoveryEmail(out var email))
+        {
+            TempData["StatusMessage"] = RecoveryStartAgainMessage;
+            return RedirectToAction(nameof(ForgotPassword));
+        }
+
+        if (!IsOtpRequestAllowed())
+        {
+            TempData["StatusMessage"] = "Too many verification requests. Please try again later.";
+            return RedirectToAction(nameof(VerifyRecoveryCode));
+        }
+
+        var user = await FindUserByEmailAsync(email);
+        if (user is not null && !string.IsNullOrWhiteSpace(user.Email))
+            await RequestPasswordRecoveryCodeSafeAsync(user);
+
+        TempData["StatusMessage"] = GenericRecoveryResendMessage;
+        return RedirectToAction(nameof(VerifyRecoveryCode));
+    }
+
+    [AllowAnonymous, HttpGet]
+    public async Task<IActionResult> ResetPassword()
+    {
+        if (!TryReadRecoveryAuthorization(out var authorization))
+        {
+            TempData["StatusMessage"] = RecoveryStartAgainMessage;
+            return RedirectToAction(nameof(ForgotPassword));
+        }
+
+        var user = await FindUserByIdAsync(authorization.UserId);
+        if (user is null || !await IsPasswordRecoveryAuthorizationValidSafeAsync(user, authorization.Nonce))
+        {
+            ClearRecoveryAuthorizationCookie();
+            TempData["StatusMessage"] = RecoveryStartAgainMessage;
+            return RedirectToAction(nameof(ForgotPassword));
+        }
+
+        return View(new ResetPasswordViewModel());
+    }
+
+    [AllowAnonymous, HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResetPassword(ResetPasswordViewModel model)
+    {
+        // Authorization is checked before model validation so the reset form can never be
+        // rendered or processed without a successful recovery OTP verification.
+        if (!TryReadRecoveryAuthorization(out var authorization))
+        {
+            TempData["StatusMessage"] = RecoveryStartAgainMessage;
+            return RedirectToAction(nameof(ForgotPassword));
+        }
+
+        if (!ModelState.IsValid) return View(model);
+
+        var user = await FindUserByIdAsync(authorization.UserId);
+        if (user is null)
+        {
+            ClearRecoveryAuthorizationCookie();
+            TempData["StatusMessage"] = RecoveryStartAgainMessage;
+            return RedirectToAction(nameof(ForgotPassword));
+        }
+
+        var result = await ResetPasswordWithRecoveryAuthorizationSafeAsync(user, authorization.Nonce, model.NewPassword);
+        switch (result.Outcome)
+        {
+            case PasswordResetOutcome.Success:
+                ClearRecoveryAuthorizationCookie();
+                TempData["StatusMessage"] = "Your password has been reset. Sign in with your new password.";
+                return RedirectToAction(nameof(Login));
+            case PasswordResetOutcome.PasswordRejected:
+                foreach (var error in result.Errors) ModelState.AddModelError(string.Empty, error);
+                return View(model);
+            case PasswordResetOutcome.InvalidAuthorization:
+                ClearRecoveryAuthorizationCookie();
+                TempData["StatusMessage"] = RecoveryStartAgainMessage;
+                return RedirectToAction(nameof(ForgotPassword));
+            default:
+                ModelState.AddModelError(string.Empty, "The password could not be reset. Please try again.");
+                return View(model);
+        }
     }
 
     [Authorize, HttpGet]
@@ -309,25 +476,6 @@ public sealed class AccountController(
     [AllowAnonymous, HttpGet]
     public IActionResult AccessDenied() => View();
 
-    private async Task SendConfirmationAsync(User user, string setupToken)
-    {
-        var token = await userManager.GenerateEmailConfirmationTokenAsync(user);
-        var code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
-        var link = CreateAccountActionLink(nameof(ConfirmEmail), new { userId = user.Id.ToString(), code, setup = setupToken });
-        if (link is null) throw new InvalidOperationException("Could not generate the confirmation link.");
-        await emailSender.SendAsync(user.Email!, "Confirm your TaskFlow account",
-            $"<p>Confirm your TaskFlow account by <a href=\"{HtmlEncoder.Default.Encode(link)}\">following this link</a>.</p>");
-    }
-
-    private async Task SendPasswordSetupAsync(User user, string token)
-    {
-        var code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
-        var link = CreateAccountActionLink(nameof(ResetPassword), new { userId = user.Id.ToString(), code });
-        if (link is null) throw new InvalidOperationException("Could not generate the password setup link.");
-        await emailSender.SendAsync(user.Email!, "TaskFlow password setup",
-            $"<p>If you requested access recovery, <a href=\"{HtmlEncoder.Default.Encode(link)}\">choose a new password</a>.</p>");
-    }
-
     private Task<User?> FindUserByEmailAsync(string email)
     {
         var normalizedEmail = userManager.NormalizeEmail(email.Trim());
@@ -336,9 +484,220 @@ public sealed class AccountController(
             (user.Email != null && user.Email.ToUpper() == normalizedEmail));
     }
 
-    private IActionResult RegistrationPending(string email)
+    private Task<User?> FindUserByIdAsync(int userId) => userManager.FindByIdAsync(userId.ToString());
+
+    private async Task RequestPasswordRecoveryCodeSafeAsync(User user)
     {
-        return View("RegistrationPending", new ResendConfirmationViewModel { Email = email });
+        try
+        {
+            await emailOtpService.RequestPasswordRecoveryCodeAsync(user);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(
+                "Password recovery code request failed for user {UserId}. Failure type: {FailureType}.",
+                user.Id,
+                exception.GetType().Name);
+        }
+    }
+
+    private async Task<OtpVerificationOutcome> VerifyPasswordRecoveryCodeSafeAsync(User user, string code)
+    {
+        try
+        {
+            return await emailOtpService.VerifyPasswordRecoveryCodeAsync(user, code);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(
+                "Password recovery verification failed for user {UserId}. Failure type: {FailureType}.",
+                user.Id,
+                exception.GetType().Name);
+            return OtpVerificationOutcome.Failed;
+        }
+    }
+
+    private async Task<PasswordRecoveryAuthorization?> CreatePasswordRecoveryAuthorizationSafeAsync(User user)
+    {
+        try
+        {
+            return await passwordRecoveryService.CreateAuthorizationAsync(user);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(
+                "Password recovery authorization failed for user {UserId}. Failure type: {FailureType}.",
+                user.Id,
+                exception.GetType().Name);
+            return null;
+        }
+    }
+
+    private async Task<bool> IsPasswordRecoveryAuthorizationValidSafeAsync(User user, string nonce)
+    {
+        try
+        {
+            return await passwordRecoveryService.IsAuthorizationValidAsync(user, nonce);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(
+                "Password recovery authorization check failed for user {UserId}. Failure type: {FailureType}.",
+                user.Id,
+                exception.GetType().Name);
+            return false;
+        }
+    }
+
+    private async Task<PasswordResetResult> ResetPasswordWithRecoveryAuthorizationSafeAsync(
+        User user,
+        string nonce,
+        string newPassword)
+    {
+        try
+        {
+            return await passwordRecoveryService.ResetPasswordAsync(user, nonce, newPassword);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(
+                "Password reset failed for user {UserId}. Failure type: {FailureType}.",
+                user.Id,
+                exception.GetType().Name);
+            return PasswordResetResult.Failed();
+        }
+    }
+
+    private CookieOptions CreateRecoveryCookieOptions(TimeSpan lifetime) => new()
+    {
+        HttpOnly = true,
+        Secure = !environment.IsDevelopment() || Request.IsHttps,
+        SameSite = SameSiteMode.Lax,
+        Path = RecoveryCookiePath,
+        IsEssential = true,
+        MaxAge = lifetime
+    };
+
+    private void SetPendingRecoveryCookie(string email)
+    {
+        var payload = new PendingRecoveryEmail(email.Trim(), DateTimeOffset.UtcNow.Add(PendingRecoveryLifetime));
+        Response.Cookies.Append(
+            PendingRecoveryCookieName,
+            Protect(_pendingRecoveryProtector, payload),
+            CreateRecoveryCookieOptions(PendingRecoveryLifetime));
+    }
+
+    private bool TryReadPendingRecoveryEmail(out string email)
+    {
+        email = string.Empty;
+        if (!TryUnprotect(_pendingRecoveryProtector, Request.Cookies[PendingRecoveryCookieName], out PendingRecoveryEmail? payload) ||
+            payload is null || payload.ExpiresUtc < DateTimeOffset.UtcNow || string.IsNullOrWhiteSpace(payload.Email))
+            return false;
+
+        email = payload.Email;
+        return true;
+    }
+
+    private void ClearPendingRecoveryCookie() => DeleteRecoveryCookie(PendingRecoveryCookieName);
+
+    private void SetRecoveryAuthorizationCookie(int userId, PasswordRecoveryAuthorization authorization)
+    {
+        var payload = new RecoveryAuthorizationCookie(userId, authorization.Nonce, authorization.ExpiresUtc);
+        var lifetime = authorization.ExpiresUtc - DateTimeOffset.UtcNow;
+        Response.Cookies.Append(
+            RecoveryAuthorizationCookieName,
+            Protect(_recoveryAuthorizationProtector, payload),
+            CreateRecoveryCookieOptions(lifetime > TimeSpan.Zero ? lifetime : TimeSpan.FromMinutes(1)));
+    }
+
+    private bool TryReadRecoveryAuthorization(out RecoveryAuthorizationCookie authorization)
+    {
+        if (TryUnprotect(_recoveryAuthorizationProtector, Request.Cookies[RecoveryAuthorizationCookieName], out RecoveryAuthorizationCookie? payload) &&
+            payload is not null && payload.UserId > 0 &&
+            payload.ExpiresUtc >= DateTimeOffset.UtcNow && !string.IsNullOrWhiteSpace(payload.Nonce))
+        {
+            authorization = payload;
+            return true;
+        }
+
+        authorization = default!;
+        return false;
+    }
+
+    private void ClearRecoveryAuthorizationCookie() => DeleteRecoveryCookie(RecoveryAuthorizationCookieName);
+
+    private void DeleteRecoveryCookie(string name)
+    {
+        var options = CreateRecoveryCookieOptions(TimeSpan.Zero);
+        options.MaxAge = null;
+        Response.Cookies.Delete(name, options);
+    }
+
+    private async Task RequestRegistrationCodeSafeAsync(User user)
+    {
+        try
+        {
+            await emailOtpService.RequestRegistrationCodeAsync(user);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Keep the user-facing response generic; the service has already avoided logging
+            // the OTP or the email body.
+            logger.LogError(
+                "Registration verification code request failed for user {UserId}. Failure type: {FailureType}.",
+                user.Id,
+                exception.GetType().Name);
+        }
+    }
+
+    private async Task<OtpVerificationOutcome> VerifyRegistrationCodeSafeAsync(User user, string code)
+    {
+        try
+        {
+            return await emailOtpService.VerifyRegistrationCodeAsync(user, code);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(
+                "Registration verification failed for user {UserId}. Failure type: {FailureType}.",
+                user.Id,
+                exception.GetType().Name);
+            return OtpVerificationOutcome.Failed;
+        }
+    }
+
+    private IActionResult DuplicateEmail(RegisterViewModel model)
+    {
+        ModelState.AddModelError(nameof(model.Email), DuplicateEmailMessage);
+        return View(model);
+    }
+
+    private bool IsOtpRequestAllowed() =>
+        otpRateLimiter.TryAcquire(HttpContext.Connection.RemoteIpAddress?.ToString(), DateTimeOffset.UtcNow);
+
+    private string CreateVerifyTicket(string email) =>
+        Protect(_verifyTicketProtector, new VerifyEmailTicket(email.Trim(), DateTimeOffset.UtcNow.Add(VerifyTicketLifetime)));
+
+    private bool TryReadVerifyTicket(string? ticket, out VerifyEmailTicket ticketData)
+    {
+        if (TryUnprotect(_verifyTicketProtector, ticket, out VerifyEmailTicket? parsed) &&
+            parsed is not null && parsed.ExpiresUtc >= DateTimeOffset.UtcNow)
+        {
+            ticketData = parsed;
+            return true;
+        }
+
+        ticketData = default!;
+        return false;
+    }
+
+    private static string MaskEmail(string email)
+    {
+        var at = email.IndexOf('@');
+        if (at <= 0) return "your email address";
+
+        var local = email[..at];
+        return $"{local[..1]}***{email[at..]}";
     }
 
     private async Task<IActionResult> RedirectAuthenticatedUserAsync(string? returnUrl = null)
@@ -350,16 +709,16 @@ public sealed class AccountController(
             return RedirectToAction(nameof(Login));
         }
 
-        return RedirectToUserDestination(user, returnUrl);
+        return await RedirectToUserDestinationAsync(returnUrl);
     }
 
-    private IActionResult RedirectToUserDestination(User user, string? returnUrl = null)
+    private async Task<IActionResult> RedirectToUserDestinationAsync(string? returnUrl)
     {
         if (IsSafeReturnUrl(returnUrl)) return LocalRedirect(returnUrl!);
 
-        return user.WorkspaceId is int workspaceId
+        return await workspaceAccess.GetSelectedWorkspaceIdAsync() is int workspaceId
             ? RedirectToAction("Details", "WorkSpace", new { id = workspaceId })
-            : RedirectToAction("Create", "WorkSpace");
+            : RedirectToAction("Index", "WorkSpace");
     }
 
     private bool IsSafeReturnUrl(string? returnUrl)
@@ -370,17 +729,6 @@ public sealed class AccountController(
         return !string.Equals(path, Url.Action(nameof(Login)), StringComparison.OrdinalIgnoreCase) &&
                !string.Equals(path, Url.Action(nameof(Register)), StringComparison.OrdinalIgnoreCase) &&
                !string.Equals(path, Url.Action(nameof(Logout)), StringComparison.OrdinalIgnoreCase);
-    }
-
-    private bool TryAcquireConfirmationSend(string email)
-    {
-        var normalizedEmail = userManager.NormalizeEmail(email.Trim()) ?? email.Trim().ToUpperInvariant();
-        var digest = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedEmail)));
-        var cacheKey = $"confirmation-resend:{digest}";
-        if (resendCache.TryGetValue(cacheKey, out _)) return false;
-
-        resendCache.Set(cacheKey, true, ConfirmationResendCooldown);
-        return true;
     }
 
     private string? CreateAccountActionLink(string action, object values)
@@ -409,48 +757,6 @@ public sealed class AccountController(
         return false;
     }
 
-    private async Task CompleteWorkspaceSetupAsync(User user, AccountSetup setup)
-    {
-        if (user.WorkspaceId.HasValue) return;
-        await using var transaction = await db.Database.BeginTransactionAsync();
-
-        if (!string.IsNullOrWhiteSpace(setup.InvitationToken))
-        {
-            if (!TryReadInvitation(setup.InvitationToken, out var invitation) ||
-                !string.Equals(invitation.Email, user.Email, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("The workspace invitation is invalid or expired.");
-            var workspace = await db.WorkSpaces.SingleOrDefaultAsync(item => item.Id == invitation.WorkspaceId)
-                ?? throw new InvalidOperationException("The invited workspace no longer exists.");
-            user.WorkspaceId = workspace.Id;
-            user.WorkspaceRole = WorkspaceRole.Member;
-        }
-        else if (!string.IsNullOrWhiteSpace(setup.NewWorkspaceName))
-        {
-            var workspace = new WorkSpace { Name = setup.NewWorkspaceName.Trim(), OwnerId = user.Id };
-            db.WorkSpaces.Add(workspace);
-            await db.SaveChangesAsync();
-            user.WorkspaceId = workspace.Id;
-            user.WorkspaceRole = WorkspaceRole.Admin;
-        }
-        else
-        {
-            throw new InvalidOperationException("Workspace setup details are missing.");
-        }
-
-        var updateResult = await userManager.UpdateAsync(user);
-        if (!updateResult.Succeeded) throw new InvalidOperationException("Could not save workspace membership.");
-        await transaction.CommitAsync();
-    }
-
-    private bool TryReadInvitation(string? token, out Invitation invitation)
-    {
-        invitation = default!;
-        if (!TryUnprotect(_invitationProtector, token, out Invitation? parsed) || parsed is null ||
-            parsed.ExpiresUtc < DateTimeOffset.UtcNow || string.IsNullOrWhiteSpace(parsed.Email)) return false;
-        invitation = parsed;
-        return true;
-    }
-
     private static string Protect<T>(IDataProtector protector, T value) =>
         WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(protector.Protect(JsonSerializer.Serialize(value))));
 
@@ -470,20 +776,8 @@ public sealed class AccountController(
         }
     }
 
-    private static bool TryDecode(string value, out string decoded)
-    {
-        decoded = string.Empty;
-        try
-        {
-            decoded = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(value));
-            return true;
-        }
-        catch (FormatException)
-        {
-            return false;
-        }
-    }
-
-    private sealed record AccountSetup(string Email, string? NewWorkspaceName, string? InvitationToken, DateTimeOffset ExpiresUtc);
+    private sealed record VerifyEmailTicket(string Email, DateTimeOffset ExpiresUtc);
     private sealed record Invitation(string Email, int WorkspaceId, DateTimeOffset ExpiresUtc);
+    private sealed record PendingRecoveryEmail(string Email, DateTimeOffset ExpiresUtc);
+    private sealed record RecoveryAuthorizationCookie(int UserId, string Nonce, DateTimeOffset ExpiresUtc);
 }

@@ -1,0 +1,24 @@
+@model ResendVerificationViewModel
+@{
+    ViewData["Title"] = "Resend verification code";
+}
+<section class="auth-card">
+    <div class="auth-eyebrow">Verify email</div>
+    <h1>Resend verification code</h1>
+    <p class="auth-subtitle mb-4">Enter your email address and TaskFlow will send a new 6-digit code if the account still needs verification.</p>
+    @if (ViewBag.StatusMessage is string statusMessage)
+    {
+        <p class="alert alert-info" role="status">@statusMessage</p>
+    }
+    <form asp-action="ResendVerification" method="post">
+        <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+        <div class="mb-4">
+            <label asp-for="Email" class="form-label"></label>
+            <input asp-for="Email" class="form-control" autocomplete="email" />
+            <span asp-validation-for="Email" class="text-danger"></span>
+        </div>
+        <button type="submit" class="btn auth-submit w-100">Send code</button>
+    </form>
+    <div class="auth-footer-line"><a asp-action="Login">Back to sign in</a></div>
+</section>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

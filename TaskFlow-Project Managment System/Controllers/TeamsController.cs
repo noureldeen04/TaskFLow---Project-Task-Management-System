@@ -1,29 +1,37 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
+using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Models.Entities;
 using TaskFlow_Project_Managment_System.Models.Enums;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 
 namespace TaskFlow_Project_Managment_System.Controllers
 {
+    [Authorize]
     public class TeamsController : Controller
     {
         private readonly WorkFlowContext _context;
+        private readonly UserManager<User> _userManager;
 
-        public TeamsController(WorkFlowContext context)
+        public TeamsController(WorkFlowContext context, UserManager<User> userManager)
         {
             _context = context;
+            _userManager = userManager;
         }
 
         [HttpGet]
         public async Task<IActionResult> Create(int workspaceId)
         {
-            var workspace = await _context.WorkSpaces
-                .AsNoTracking()
-                .FirstOrDefaultAsync(workspace =>
-                    workspace.Id == workspaceId &&
-                    workspace.OwnerId == 1);
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser is null)
+            {
+                return Challenge();
+            }
+
+            var workspace = await FindManagedWorkspaceAsync(workspaceId, currentUser);
 
             if (workspace == null)
             {
@@ -47,10 +55,13 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 return View(model);
             }
 
-            var workspace = await _context.WorkSpaces
-                .FirstOrDefaultAsync(workspace =>
-                    workspace.Id == model.WorkspaceId &&
-                    workspace.OwnerId == 1);
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser is null)
+            {
+                return Challenge();
+            }
+
+            var workspace = await FindManagedWorkspaceAsync(model.WorkspaceId, currentUser);
 
             if (workspace == null)
             {
@@ -72,6 +83,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
             _context.ActivityLogs.Add(CreateActivityLog(
                 workspaceId: workspace.Id,
+                userId: currentUser.Id,
                 entityType: ActivityEntityType.Team,
                 entityId: team.Id,
                 actionType: ActivityActionType.Created,
@@ -88,12 +100,16 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [HttpGet]
         public async Task<IActionResult> Edit(int id)
         {
-            var team = await _context.Teams
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser is null)
+            {
+                return Challenge();
+            }
+
+            var team = await ManagedTeams(currentUser)
                 .Include(team => team.Workspace)
                 .AsNoTracking()
-                .FirstOrDefaultAsync(team =>
-                    team.Id == id &&
-                    team.Workspace.OwnerId == 1);
+                .FirstOrDefaultAsync(team => team.Id == id);
 
             if (team == null)
             {
@@ -120,11 +136,15 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 return View(model);
             }
 
-            var team = await _context.Teams
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser is null)
+            {
+                return Challenge();
+            }
+
+            var team = await ManagedTeams(currentUser)
                 .Include(team => team.Workspace)
-                .FirstOrDefaultAsync(team =>
-                    team.Id == model.Id &&
-                    team.Workspace.OwnerId == 1);
+                .FirstOrDefaultAsync(team => team.Id == model.Id);
 
             if (team == null)
             {
@@ -138,6 +158,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
             _context.ActivityLogs.Add(CreateActivityLog(
                 workspaceId: team.WorkspaceId,
+                userId: currentUser.Id,
                 entityType: ActivityEntityType.Team,
                 entityId: team.Id,
                 actionType: ActivityActionType.Updated,
@@ -155,11 +176,15 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Delete(int id)
         {
-            var team = await _context.Teams
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser is null)
+            {
+                return Challenge();
+            }
+
+            var team = await ManagedTeams(currentUser)
                 .Include(team => team.Workspace)
-                .FirstOrDefaultAsync(team =>
-                    team.Id == id &&
-                    team.Workspace.OwnerId == 1);
+                .FirstOrDefaultAsync(team => team.Id == id);
 
             if (team == null)
             {
@@ -171,6 +196,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
             _context.ActivityLogs.Add(CreateActivityLog(
                 workspaceId: workspaceId,
+                userId: currentUser.Id,
                 entityType: ActivityEntityType.Team,
                 entityId: team.Id,
                 actionType: ActivityActionType.Deleted,
@@ -200,11 +226,13 @@ namespace TaskFlow_Project_Managment_System.Controllers
                     new { id = model.WorkspaceId });
             }
 
-            var workspace = await _context.WorkSpaces
-                .AsNoTracking()
-                .FirstOrDefaultAsync(workspace =>
-                    workspace.Id == model.WorkspaceId &&
-                    workspace.OwnerId == 1);
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser is null)
+            {
+                return Challenge();
+            }
+
+            var workspace = await FindManagedWorkspaceAsync(model.WorkspaceId, currentUser);
 
             if (workspace == null)
             {
@@ -222,13 +250,13 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 return NotFound();
             }
 
-            var user = await _context.Users
+            var memberUser = await _context.Users
                 .AsNoTracking()
                 .FirstOrDefaultAsync(user =>
                     user.Id == model.UserId &&
                     user.WorkspaceId == workspace.Id);
 
-            if (user == null)
+            if (memberUser == null)
             {
                 TempData["TeamMemberError"] =
                     "The selected user is not a member of this Workspace.";
@@ -240,7 +268,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
 
             var alreadyMember = team.TeamMembers
-                .Any(teamMember => teamMember.UserId == user.Id);
+                .Any(teamMember => teamMember.UserId == memberUser.Id);
 
             if (alreadyMember)
             {
@@ -256,7 +284,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
             var teamMember = new TeamMember
             {
                 TeamId = team.Id,
-                UserId = user.Id,
+                UserId = memberUser.Id,
                 JoinedAt = DateTime.UtcNow
             };
 
@@ -264,15 +292,16 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
             _context.ActivityLogs.Add(CreateActivityLog(
                 workspaceId: workspace.Id,
+                userId: currentUser.Id,
                 entityType: ActivityEntityType.Team,
                 entityId: team.Id,
                 actionType: ActivityActionType.Added,
-                description: $"{user.FullName} was added to Team '{team.Name}'."));
+                description: $"{memberUser.FullName} was added to Team '{team.Name}'."));
 
             await _context.SaveChangesAsync();
 
             TempData["TeamMemberSuccess"] =
-                $"{user.FullName} was added to the Team.";
+                $"{memberUser.FullName} was added to the Team.";
 
             return RedirectToAction(
                 "Details",
@@ -284,12 +313,16 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> RemoveMember(int teamId, int userId)
         {
-            var team = await _context.Teams
+            var currentUser = await _userManager.GetUserAsync(User);
+            if (currentUser is null)
+            {
+                return Challenge();
+            }
+
+            var team = await ManagedTeams(currentUser)
                 .Include(team => team.Workspace)
                 .Include(team => team.TeamMembers)
-                .FirstOrDefaultAsync(team =>
-                    team.Id == teamId &&
-                    team.Workspace.OwnerId == 1);
+                .FirstOrDefaultAsync(team => team.Id == teamId);
 
             if (team == null)
             {
@@ -304,11 +337,11 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 return NotFound();
             }
 
-            var user = await _context.Users
+            var memberUser = await _context.Users
                 .AsNoTracking()
                 .FirstOrDefaultAsync(user => user.Id == userId);
 
-            var memberName = user?.FullName ?? "The user";
+            var memberName = memberUser?.FullName ?? "The user";
             var workspaceId = team.WorkspaceId;
             var teamName = team.Name;
 
@@ -316,6 +349,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
             _context.ActivityLogs.Add(CreateActivityLog(
                 workspaceId: workspaceId,
+                userId: currentUser.Id,
                 entityType: ActivityEntityType.Team,
                 entityId: team.Id,
                 actionType: ActivityActionType.Removed,
@@ -332,8 +366,36 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 new { id = workspaceId });
         }
 
+        private Task<WorkSpace?> FindManagedWorkspaceAsync(int workspaceId, User currentUser)
+        {
+            var userId = currentUser.Id;
+            var userWorkspaceId = currentUser.WorkspaceId;
+            var isAdmin = currentUser.WorkspaceRole == WorkspaceRole.Admin;
+
+            return _context.WorkSpaces.FirstOrDefaultAsync(workspace =>
+                workspace.Id == workspaceId &&
+                (workspace.OwnerId == userId ||
+                 (isAdmin &&
+                  userWorkspaceId.HasValue &&
+                  workspace.Id == userWorkspaceId.Value)));
+        }
+
+        private IQueryable<Team> ManagedTeams(User currentUser)
+        {
+            var userId = currentUser.Id;
+            var userWorkspaceId = currentUser.WorkspaceId;
+            var isAdmin = currentUser.WorkspaceRole == WorkspaceRole.Admin;
+
+            return _context.Teams.Where(team =>
+                team.Workspace.OwnerId == userId ||
+                (isAdmin &&
+                 userWorkspaceId.HasValue &&
+                 team.WorkspaceId == userWorkspaceId.Value));
+        }
+
         private static ActivityLog CreateActivityLog(
             int? workspaceId,
+            int userId,
             ActivityEntityType entityType,
             int entityId,
             ActivityActionType actionType,
@@ -342,7 +404,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
             return new ActivityLog
             {
                 WorkspaceId = workspaceId,
-                UserId = 1,
+                UserId = userId,
                 ActorType = ActivityActorType.User,
                 EntityType = entityType,
                 EntityId = entityId,

@@ -1,9 +1,11 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Diagnostics;
 using TaskFlow_Project_Managment_System.Models;
 
 namespace TaskFlow_Project_Managment_System.Controllers
 {
+    [AllowAnonymous]
     public class HomeController : Controller
     {
        

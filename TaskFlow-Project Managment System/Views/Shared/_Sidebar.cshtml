@@ -5,35 +5,7 @@
     var currentAction =
         ViewContext.RouteData.Values["action"]?.ToString() ?? "";
 
-    int? selectedWorkspaceId = null;
-
-    var routeValues = ViewContext.RouteData.Values;
-
-    if (routeValues.TryGetValue("workspaceId", out var workspaceIdValue) &&
-        int.TryParse(workspaceIdValue?.ToString(), out var routeWorkspaceId))
-    {
-        selectedWorkspaceId = routeWorkspaceId;
-    }
-    else if (string.Equals(
-                 currentController,
-                 "WorkSpace",
-                 StringComparison.OrdinalIgnoreCase) &&
-             !string.Equals(
-                 currentAction,
-                 "Index",
-                 StringComparison.OrdinalIgnoreCase) &&
-             routeValues.TryGetValue("id", out var idValue) &&
-             int.TryParse(idValue?.ToString(), out var routeId))
-    {
-        selectedWorkspaceId = routeId;
-    }
-    else if (Context.Request.Cookies.TryGetValue(
-                 "SelectedWorkspaceId",
-                 out var savedWorkspaceId) &&
-             int.TryParse(savedWorkspaceId, out var cookieWorkspaceId))
-    {
-        selectedWorkspaceId = cookieWorkspaceId;
-    }
+    var selectedWorkspaceId = await WorkspaceAccess.GetSelectedWorkspaceIdAsync();
 
     bool IsActive(string controller, string? action = null) =>
         string.Equals(
@@ -46,6 +18,8 @@
              action,
              StringComparison.OrdinalIgnoreCase));
 }
+
+@inject TaskFlow_Project_Managment_System.Services.WorkspaceAccessService WorkspaceAccess
 
 <aside class="tf-sidebar" id="tf-sidebar" aria-label="Main navigation">
     <div class="tf-sidebar-brand">

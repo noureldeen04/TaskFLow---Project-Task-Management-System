@@ -1,32 +1,36 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
+using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow_Project_Managment_System.Controllers
 {
+    [Authorize]
     public class NotificationsController : Controller
     {
         private readonly WorkFlowContext _context;
+        private readonly WorkspaceAccessService _workspaceAccess;
 
-        public NotificationsController(WorkFlowContext context)
+        public NotificationsController(WorkFlowContext context, WorkspaceAccessService workspaceAccess)
         {
             _context = context;
+            _workspaceAccess = workspaceAccess;
         }
 
         public async Task<IActionResult> Index()
         {
-            int? selectedWorkspaceId = null;
-
-            if (Request.Cookies.TryGetValue("SelectedWorkspaceId", out var savedWorkspaceId) &&
-                int.TryParse(savedWorkspaceId, out var workspaceId))
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is not int userId)
             {
-                selectedWorkspaceId = workspaceId;
+                return Challenge();
             }
+
+            var selectedWorkspaceId = await _workspaceAccess.GetSelectedWorkspaceIdAsync();
 
             var notifications = await _context.Notifications
                 .AsNoTracking()
                 .Where(notification =>
-                    notification.UserId == 1 &&
+                    notification.UserId == userId &&
                     notification.WorkspaceId == selectedWorkspaceId)
                 .OrderByDescending(notification => notification.CreatedAt)
                 .ToListAsync();
@@ -38,18 +42,17 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> MarkAsRead(int id)
         {
-            int? selectedWorkspaceId = null;
-
-            if (Request.Cookies.TryGetValue("SelectedWorkspaceId", out var savedWorkspaceId) &&
-                int.TryParse(savedWorkspaceId, out var workspaceId))
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is not int userId)
             {
-                selectedWorkspaceId = workspaceId;
+                return Challenge();
             }
+
+            var selectedWorkspaceId = await _workspaceAccess.GetSelectedWorkspaceIdAsync();
 
             var notification = await _context.Notifications
                 .FirstOrDefaultAsync(notification =>
                     notification.Id == id &&
-                    notification.UserId == 1 &&
+                    notification.UserId == userId &&
                     notification.WorkspaceId == selectedWorkspaceId);
 
             if (notification == null)

@@ -1,22 +1,28 @@
 ﻿using System.Globalization;
 using System.Text;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
+using TaskFlow_Project_Managment_System.Models;
 using TaskFlow_Project_Managment_System.Models.Entities;
 using TaskFlow_Project_Managment_System.Models.Enums;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
+using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow_Project_Managment_System.Controllers
 {
+    [Authorize]
     public class ActivityLogController : Controller
     {
         private readonly WorkFlowContext _context;
+        private readonly WorkspaceAccessService _workspaceAccess;
 
-        public ActivityLogController(WorkFlowContext context)
+        public ActivityLogController(WorkFlowContext context, WorkspaceAccessService workspaceAccess)
         {
             _context = context;
+            _workspaceAccess = workspaceAccess;
         }
 
         [HttpGet]
@@ -24,9 +30,28 @@ namespace TaskFlow_Project_Managment_System.Controllers
             [FromQuery] ActivityLogViewModel filters,
             [FromQuery] bool clearFilters = false)
         {
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is not int userId)
+            {
+                return Challenge();
+            }
+
             const string actionCookie = "ActivityLog.Action";
             const string fromDateCookie = "ActivityLog.FromDate";
             const string toDateCookie = "ActivityLog.ToDate";
+            if (!ModelState.IsValid) return BadRequest();
+
+            var filterSubmitted = Request.Query.ContainsKey("Action") ||
+                Request.Query.ContainsKey("FromDate") || Request.Query.ContainsKey("ToDate");
+            var allWorkspacesRequested = !clearFilters && Request.Query.ContainsKey("WorkspaceId") &&
+                !filters.WorkspaceId.HasValue;
+
+            if (!clearFilters && filters.WorkspaceId is int requestedId)
+            {
+                var allowed = filterSubmitted
+                    ? await _workspaceAccess.TrySelectAsync(requestedId)
+                    : await _workspaceAccess.GetAccessAsync(requestedId) is not null;
+                if (!allowed) return NotFound();
+            }
 
             if (clearFilters)
             {
@@ -38,106 +63,54 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 filters.FromDate = null;
                 filters.ToDate = null;
 
-                if (Request.Cookies.TryGetValue(
-                        "SelectedWorkspaceId",
-                        out var savedWorkspaceId) &&
-                    int.TryParse(savedWorkspaceId, out var selectedWorkspaceId))
-                {
-                    filters.WorkspaceId = selectedWorkspaceId;
-                }
-                else
-                {
-                    filters.WorkspaceId = null;
-                }
+                filters.WorkspaceId = null;
+            }
+            else if (filterSubmitted)
+            {
+                SaveFilterCookie(actionCookie, filters.Action);
+
+                SaveFilterCookie(
+                    fromDateCookie,
+                    filters.FromDate?.ToString("yyyy-MM-dd"));
+
+                SaveFilterCookie(
+                    toDateCookie,
+                    filters.ToDate?.ToString("yyyy-MM-dd"));
             }
             else
             {
-                var filterSubmitted =
-                    Request.Query.ContainsKey("Action") ||
-                    Request.Query.ContainsKey("FromDate") ||
-                    Request.Query.ContainsKey("ToDate");
-
-                if (filterSubmitted)
+                if (Request.Cookies.TryGetValue(actionCookie, out var savedAction))
                 {
-                    SaveFilterCookie(actionCookie, filters.Action);
-
-                    SaveFilterCookie(
-                        fromDateCookie,
-                        filters.FromDate?.ToString("yyyy-MM-dd"));
-
-                    SaveFilterCookie(
-                        toDateCookie,
-                        filters.ToDate?.ToString("yyyy-MM-dd"));
-
-                    if (filters.WorkspaceId.HasValue)
-                    {
-                        Response.Cookies.Append(
-                            "SelectedWorkspaceId",
-                            filters.WorkspaceId.Value.ToString(),
-                            GetFilterCookieOptions());
-                    }
-                    else
-                    {
-                        Response.Cookies.Delete(
-                            "SelectedWorkspaceId",
-                            new CookieOptions { Path = "/" });
-                    }
+                    filters.Action = savedAction;
                 }
-                else
+
+                if (Request.Cookies.TryGetValue(fromDateCookie, out var savedFromDate) &&
+                    DateTime.TryParseExact(savedFromDate, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out var fromDate))
                 {
-                    if (Request.Cookies.TryGetValue(
-                            actionCookie,
-                            out var savedAction))
-                    {
-                        filters.Action = savedAction;
-                    }
+                    filters.FromDate = fromDate;
+                }
 
-                    if (Request.Cookies.TryGetValue(
-                            fromDateCookie,
-                            out var savedFromDate) &&
-                        DateTime.TryParseExact(
-                            savedFromDate,
-                            "yyyy-MM-dd",
-                            CultureInfo.InvariantCulture,
-                            DateTimeStyles.None,
-                            out var fromDate))
-                    {
-                        filters.FromDate = fromDate;
-                    }
-
-                    if (Request.Cookies.TryGetValue(
-                            toDateCookie,
-                            out var savedToDate) &&
-                        DateTime.TryParseExact(
-                            savedToDate,
-                            "yyyy-MM-dd",
-                            CultureInfo.InvariantCulture,
-                            DateTimeStyles.None,
-                            out var toDate))
-                    {
-                        filters.ToDate = toDate;
-                    }
-
-                    if (!filters.WorkspaceId.HasValue &&
-                        Request.Cookies.TryGetValue(
-                            "SelectedWorkspaceId",
-                            out var savedWorkspaceId) &&
-                        int.TryParse(
-                            savedWorkspaceId,
-                            out var selectedWorkspaceId))
-                    {
-                        filters.WorkspaceId = selectedWorkspaceId;
-                    }
+                if (Request.Cookies.TryGetValue(toDateCookie, out var savedToDate) &&
+                    DateTime.TryParseExact(savedToDate, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out var toDate))
+                {
+                    filters.ToDate = toDate;
                 }
             }
 
-            filters.Workspaces = await _context.WorkSpaces
-                .AsNoTracking()
-                .Where(workspace => workspace.OwnerId == 1)
-                .OrderBy(workspace => workspace.Name)
-                .ToListAsync();
+            if (!allWorkspacesRequested)
+                filters.WorkspaceId ??= await _workspaceAccess.GetSelectedWorkspaceIdAsync();
 
-            filters.ActivityLogs = await BuildQuery(filters)
+            filters.Workspaces = await GetAuthorizedWorkspacesAsync();
+            ViewData["AllWorkspacesRequested"] = allWorkspacesRequested;
+            var workspaceIds = allWorkspacesRequested
+                ? filters.Workspaces.Select(workspace => workspace.Id).ToList()
+                : SelectedWorkspaceIds(filters.WorkspaceId);
+            filters.ActivityLogs = await BuildQuery(
+                    filters,
+                    userId,
+                    workspaceIds)
                 .OrderByDescending(activity => activity.CreatedAt)
                 .ToListAsync();
 
@@ -148,7 +121,27 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Export(
             [FromQuery] ActivityLogViewModel filters)
         {
-            var activities = await BuildQuery(filters)
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is not int userId)
+            {
+                return Challenge();
+            }
+
+            if (!ModelState.IsValid) return BadRequest();
+            var allWorkspacesRequested = Request.Query.ContainsKey("WorkspaceId") && !filters.WorkspaceId.HasValue;
+            if (filters.WorkspaceId is int requestedId &&
+                await _workspaceAccess.GetAccessAsync(requestedId) is null) return NotFound();
+
+            if (!allWorkspacesRequested)
+                filters.WorkspaceId ??= await _workspaceAccess.GetSelectedWorkspaceIdAsync();
+
+            var workspaceIds = allWorkspacesRequested
+                ? (await GetAuthorizedWorkspacesAsync()).Select(workspace => workspace.Id).ToList()
+                : SelectedWorkspaceIds(filters.WorkspaceId);
+
+            var activities = await BuildQuery(
+                    filters,
+                    userId,
+                    workspaceIds)
                 .OrderByDescending(activity => activity.CreatedAt)
                 .ToListAsync();
 
@@ -192,20 +185,32 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 $"activity-log-{DateTime.UtcNow:yyyyMMdd-HHmmss}.csv");
         }
 
+        private async Task<List<WorkSpace>> GetAuthorizedWorkspacesAsync() =>
+            await (await _workspaceAccess.QueryAccessibleWorkspacesAsync())
+                .AsNoTracking()
+                .OrderBy(workspace => workspace.Name)
+                .ToListAsync();
+
+        private static List<int> SelectedWorkspaceIds(int? workspaceId) =>
+            workspaceId is int id ? [id] : [];
+
         private IQueryable<ActivityLog> BuildQuery(
-            ActivityLogViewModel filters)
+            ActivityLogViewModel filters,
+            int userId,
+            List<int> workspaceIds)
         {
             var query = _context.ActivityLogs
                 .AsNoTracking()
                 .Include(activity => activity.Workspace)
                 .Include(activity => activity.User)
                 .Where(activity =>
-                    (activity.Workspace != null &&
-                     activity.Workspace.OwnerId == 1) ||
-                    (activity.WorkspaceId == null &&
-                     (activity.UserId == 1 ||
+                    (activity.WorkspaceId.HasValue &&
+                     workspaceIds.Contains(activity.WorkspaceId.Value)) ||
+                    (!activity.WorkspaceId.HasValue &&
+                     (activity.UserId == userId ||
                       (activity.ActorType == ActivityActorType.System &&
-                       activity.EntityType == ActivityEntityType.Workspace))));
+                       activity.EntityType == ActivityEntityType.Workspace &&
+                       workspaceIds.Contains(activity.EntityId)))));
 
             if (filters.WorkspaceId.HasValue)
             {

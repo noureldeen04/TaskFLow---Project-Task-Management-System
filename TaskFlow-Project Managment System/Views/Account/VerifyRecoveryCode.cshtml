@@ -1,0 +1,29 @@
+@model PasswordRecoveryOtpViewModel
+@{
+    ViewData["Title"] = "Enter recovery code";
+    var emailHint = ViewData["EmailHint"] as string ?? "your email address";
+}
+<section class="auth-card auth-card-wide">
+    <div class="auth-eyebrow">Account recovery</div>
+    <h1>Enter your recovery code</h1>
+    <p class="auth-subtitle mb-4">Enter the 6-digit code sent to @emailHint. The code expires in 5 minutes.</p>
+    @if (TempData["StatusMessage"] is string statusMessage)
+    {
+        <p class="alert alert-info" role="status">@statusMessage</p>
+    }
+    <form asp-action="VerifyRecoveryCode" method="post">
+        <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+        <div class="mb-4">
+            <label asp-for="Code" class="form-label"></label>
+            <input asp-for="Code" class="form-control" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" />
+            <span asp-validation-for="Code" class="text-danger"></span>
+        </div>
+        <button type="submit" class="btn auth-submit w-100">Verify code</button>
+    </form>
+    <form asp-action="ResendRecoveryCode" method="post" class="mt-3">
+        <button type="submit" class="btn btn-link p-0">Send a new code</button>
+    </form>
+    <div class="auth-footer-line"><a asp-action="ForgotPassword">Use a different email</a></div>
+    <div class="auth-footer-line"><a asp-action="Login">Back to sign in</a></div>
+</section>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }
