@@ -16,9 +16,6 @@ namespace TaskFlow_Project_Managment_System.Context
         }
 
         public override DbSet<User> Users { get; set; } = null!;
-
-
-
         public DbSet<WorkSpace> WorkSpaces { get; set; }
         public DbSet<Team> Teams { get; set; }
         public DbSet<TeamMember> TeamMembers { get; set; }
@@ -38,6 +35,7 @@ namespace TaskFlow_Project_Managment_System.Context
         public DbSet<TaskCustomFieldValue> TaskCustomFieldValues { get; set; }
         public DbSet<Comments> Comments { get; set; }
         public DbSet<Notification> Notifications { get; set; }
+        public DbSet<WorkspaceInvitation> WorkspaceInvitations { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
