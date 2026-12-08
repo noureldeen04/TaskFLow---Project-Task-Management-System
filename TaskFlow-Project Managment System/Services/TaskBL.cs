@@ -14,7 +14,7 @@ namespace TaskFlow_Project_Managment_System.Services;
 public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, IConfiguration configuration,
     WorkspaceAccessService workspaceAccess)
 {
-    private IQueryable<Models.Project> ActiveProjects(int? workspaceId) =>
+    internal IQueryable<Models.Project> ActiveProjects(int? workspaceId) =>
         db.Projects.Where(project => workspaceId.HasValue &&
             project.WorkspaceId == workspaceId && !project.IsArchived);
 
@@ -24,7 +24,7 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
             (!projectId.HasValue || column.Board.ProjectId == projectId) &&
             !column.IsArchived && !column.Board.IsArchived && !column.Board.Project.IsArchived);
 
-    private IQueryable<Models.User> EligibleUsers(int? workspaceId) =>
+    internal IQueryable<Models.User> EligibleUsers(int? workspaceId) =>
         db.Users.Where(user => workspaceId.HasValue &&
             (user.WorkspaceId == workspaceId || user.OwnedWorkspaces.Any(workspace => workspace.Id == workspaceId)));
 
@@ -482,7 +482,7 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
     private static void SetTaskPositions(IReadOnlyList<AllTask> tasks)
     { for (var index = 0; index < tasks.Count; index++) tasks[index].Position = index; }
 
-    private IQueryable<AllTask> ActiveTasks(int? workspaceId) => WorkspaceTasks(workspaceId).Where(task =>
+    internal IQueryable<AllTask> ActiveTasks(int? workspaceId) => WorkspaceTasks(workspaceId).Where(task =>
         !task.IsArchived && !task.projects.IsArchived && !task.BoardColumn.IsArchived && !task.BoardColumn.Board.IsArchived);
 
     private static IQueryable<AllTask> WithAssignmentsAndLabels(IQueryable<AllTask> tasks, int? workspaceId) =>
