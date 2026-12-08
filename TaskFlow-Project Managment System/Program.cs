@@ -114,6 +114,7 @@ namespace TaskFlow_Project_Managment_System
             builder.Services.AddScoped<KanbanBL>();
             builder.Services.AddScoped<TaskBL>();
             builder.Services.AddScoped<DashboardBL>();
+            builder.Services.AddScoped<GanttBL>();
             var app = builder.Build();
 
             if (!app.Environment.IsDevelopment())
