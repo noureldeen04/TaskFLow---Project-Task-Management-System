@@ -50,12 +50,14 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Select(int id)
+        public async Task<IActionResult> Select(int id, [FromForm] bool returnToDashboard = false)
         {
             if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
             if (!ModelState.IsValid || id <= 0) return BadRequest();
             if (!await _workspaceAccess.TrySelectAsync(id)) return NotFound();
-            return RedirectToAction(nameof(Details), new { id });
+            return returnToDashboard
+                ? RedirectToAction(nameof(DashboardController.Index), "Dashboard")
+                : RedirectToAction(nameof(Details), new { id });
         }
 
         [HttpGet]

@@ -677,15 +677,22 @@ public sealed class AccountController(
 
     private async Task<IActionResult> RedirectToUserDestinationAsync(string? returnUrl)
     {
-        if (IsSafeReturnUrl(returnUrl)) return LocalRedirect(returnUrl!);
+        if (IsSafeReturnUrl(returnUrl))
+        {
+            var destination = new Uri(new Uri("http://localhost"), Url.Content(returnUrl!));
+            var dashboardPath = new PathString(Url.Action(nameof(DashboardController.Index), "Dashboard"));
+            if (!PathString.FromUriComponent(destination).StartsWithSegments(dashboardPath) ||
+                await workspaceAccess.GetSelectedWorkspaceIdAsync() is not null)
+                return LocalRedirect(returnUrl!);
+        }
 
         // The invitation link keeps the continuation separate from registration and the OTP ticket.
         if (Request.Cookies.ContainsKey(WorkspaceInvitationService.ContinuationCookie))
             return RedirectToAction(nameof(WorkSpaceController.Invitation), "WorkSpace");
 
-        return await workspaceAccess.GetSelectedWorkspaceIdAsync() is int workspaceId
-            ? RedirectToAction("Details", "WorkSpace", new { id = workspaceId })
-            : RedirectToAction("Index", "WorkSpace");
+        return await workspaceAccess.GetSelectedWorkspaceIdAsync() is not null
+            ? RedirectToAction(nameof(DashboardController.Index), "Dashboard")
+            : RedirectToAction(nameof(WorkSpaceController.Index), "WorkSpace");
     }
 
     private bool IsSafeReturnUrl(string? returnUrl)
