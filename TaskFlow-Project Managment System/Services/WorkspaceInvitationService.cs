@@ -179,10 +179,10 @@ public sealed class WorkspaceInvitationService(
             if (ExpiresAt(invitation) <= DateTimeOffset.UtcNow) return (InvitationAcceptanceResult.Unavailable, 0);
 
             var workspaceId = invitation.WorkspaceId;
-            var alreadyHasAccess = invitation.WorkSpace.OwnerId == user!.Id || user.WorkspaceId == workspaceId;
-            if (!alreadyHasAccess && user.WorkspaceId.HasValue)
+            if (user!.WorkspaceId.HasValue && user.WorkspaceId != workspaceId)
                 return (InvitationAcceptanceResult.DifferentWorkspace, 0);
 
+            var alreadyHasAccess = invitation.WorkSpace.OwnerId == user.Id || user.WorkspaceId == workspaceId;
             if (!alreadyHasAccess)
             {
                 user.WorkspaceId = workspaceId;
@@ -222,7 +222,7 @@ public sealed class WorkspaceInvitationService(
         if (link is null) return null;
 
         IQueryable<WorkspaceInvitation> invitations = db.Set<WorkspaceInvitation>().Include(invitation => invitation.WorkSpace);
-        if (!trackChanges) invitations = invitations.AsNoTracking();
+        if (!trackChanges) invitations = invitations.Include(item => item.InvitedByUser).AsNoTracking();
         var cutoff = DateTime.UtcNow - Lifetime;
         var invitation = await invitations.SingleOrDefaultAsync(item =>
             item.Id == link.Id && item.WorkspaceId == link.WorkspaceId && item.Status == Pending &&

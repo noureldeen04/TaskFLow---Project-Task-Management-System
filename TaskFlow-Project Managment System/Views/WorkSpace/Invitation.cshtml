@@ -11,26 +11,27 @@
         <p class="alert alert-danger" role="alert">@error</p>
     }
 
-    @if (Model.AllowSignIn)
+    @if (Model.RequiresInvitedAccount)
     {
-        <p class="auth-subtitle mb-4">Sign in or register with the email address that received this invitation.</p>
-        <a asp-controller="Account" asp-action="Login" asp-route-returnUrl="@Url.Action("Invitation", "WorkSpace")"
-           class="btn auth-submit w-100">Sign in</a>
-        <div class="auth-footer-line">
-            New to TaskFlow? <a asp-controller="Account" asp-action="Register">Create an account</a>
-        </div>
-    }
-    else if (Model.RequiresInvitedAccount)
-    {
-        <p class="auth-subtitle mb-4">To accept, sign out and sign in with the confirmed account that received the invitation.</p>
-        <form asp-controller="Account" asp-action="Logout" method="post" asp-antiforgery="true">
-            <button type="submit" class="btn auth-submit w-100">Sign out</button>
+        <p class="auth-subtitle mb-4">This invitation was sent to another email address. Switch to the invited account to continue.</p>
+        <form asp-action="SwitchAccount" method="post" asp-antiforgery="true">
+            <input type="hidden" name="proof" value="@Model.Proof" />
+            <button type="submit" class="btn auth-submit w-100">Switch account</button>
         </form>
         <div class="auth-footer-line"><a asp-action="Index">Go to my workspaces</a></div>
     }
     else if (Model.Proof is string proof)
     {
         <p class="auth-subtitle mb-4">You’ve been invited to join <strong>@Model.WorkspaceName</strong>.</p>
+        <dl>
+            <dt>Invited email</dt><dd>@Model.InvitedEmail</dd>
+            @if (!string.IsNullOrWhiteSpace(Model.InviterName))
+            {
+                <dt>Invited by</dt><dd>@Model.InviterName</dd>
+            }
+            <dt>Role</dt><dd>Member</dd>
+            <dt>Expires</dt><dd>@Model.ExpiresAt?.ToString("yyyy-MM-dd HH:mm 'UTC'")</dd>
+        </dl>
         <form asp-action="AcceptInvitation" method="post" asp-antiforgery="true">
             <input type="hidden" name="proof" value="@proof" />
             <button type="submit" class="btn auth-submit w-100">Accept invitation</button>
@@ -42,3 +43,19 @@
         <a asp-controller="Home" asp-action="Index">Back to TaskFlow</a>
     }
 </section>
+@section Scripts {
+    <script>
+        const invitationForm = document.querySelector(".auth-card form");
+        if (invitationForm) {
+            const submit = invitationForm.querySelector('button[type="submit"]');
+            invitationForm.addEventListener("submit", () => {
+                submit.disabled = true;
+                invitationForm.setAttribute("aria-busy", "true");
+            });
+            window.addEventListener("pageshow", () => {
+                submit.disabled = false;
+                invitationForm.removeAttribute("aria-busy");
+            });
+        }
+    </script>
+}

@@ -1,0 +1,62 @@
+@model TaskFlow_Project_Managment_System.Models.ViewModels.WorkspaceSettingsViewModel
+@{
+    ViewData["Title"] = "Workspace Settings";
+}
+
+<section class="workspace-page">
+    <a asp-action="Details" asp-route-id="@Model.WorkspaceId" class="btn tf-btn-outline mb-3">Back to workspace</a>
+
+    <header class="workspace-page__header">
+        <div>
+            <h1>Workspace Settings</h1>
+            <p>@Model.WorkspaceName</p>
+        </div>
+    </header>
+
+    @if (TempData["WorkspaceMemberSuccess"] is string success)
+    {
+        <div class="workspace-message workspace-message--success" role="status">@success</div>
+    }
+    @if (TempData["WorkspaceMemberError"] is string error)
+    {
+        <div class="workspace-message workspace-message--error" role="alert">@error</div>
+    }
+
+    <section class="tf-card p-3" aria-labelledby="workspace-members">
+        <h2 id="workspace-members">Workspace Members (@Model.Members.Count)</h2>
+        <div class="table-responsive">
+            <table class="table tf-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Email</th>
+                        <th scope="col">Role</th>
+                        <th scope="col"><span class="visually-hidden">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var member in Model.Members)
+                    {
+                        <tr>
+                            <td><strong>@member.Name</strong></td>
+                            <td>@member.Email</td>
+                            <td><span class="tf-badge tf-badge-primary">@member.Role</span></td>
+                            <td class="text-end">
+                                @if (member.CanRemove)
+                                {
+                                    <form asp-action="RemoveMember" method="post" asp-antiforgery="true"
+                                          onsubmit="return confirm('Remove this member from the workspace, its teams, and its task assignments?');">
+                                        <input type="hidden" name="workspaceId" value="@Model.WorkspaceId" />
+                                        <input type="hidden" name="userId" value="@member.Id" />
+                                        <button type="submit" class="btn tf-btn-outline workspace-btn-delete"
+                                                aria-label="Remove @member.Name from the workspace">Remove</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</section>

@@ -27,7 +27,8 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
     public HttpClient Client { get; } = client;
     public string StorageRoot { get; } = storageRoot;
 
-    public static async Task<CollaborationFixture> CreateAsync(IInterceptor? interceptor = null, bool useKestrel = false)
+    public static async Task<CollaborationFixture> CreateAsync(IInterceptor? interceptor = null, bool useKestrel = false,
+        bool useIdentity = false)
     {
         var directory = Path.Combine(Path.GetTempPath(), $"taskflow-fixture-{Guid.NewGuid():N}");
         var builder = WebApplication.CreateBuilder();
@@ -43,8 +44,22 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
                 .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning));
             if (interceptor is not null) options.AddInterceptors(interceptor);
         });
-        builder.Services.AddIdentityCore<User>().AddRoles<IdentityRole<int>>().AddEntityFrameworkStores<WorkFlowContext>();
-        builder.Services.AddAuthentication("Fixture").AddScheme<AuthenticationSchemeOptions, FixtureAuthentication>("Fixture", _ => { });
+        if (useIdentity)
+        {
+            builder.Configuration["Application:PublicBaseUrl"] = "https://localhost";
+            builder.Services.AddIdentity<User, IdentityRole<int>>(options => options.SignIn.RequireConfirmedEmail = true)
+                .AddEntityFrameworkStores<WorkFlowContext>();
+            builder.Services.AddScoped<EmailOtpService>();
+            builder.Services.AddScoped<PasswordRecoveryService>();
+            builder.Services.AddSingleton<OtpRequestRateLimiter>();
+            builder.Services.AddSingleton<IAccountEmailSender, FixtureEmailSender>();
+        }
+        else
+        {
+            builder.Services.AddIdentityCore<User>().AddRoles<IdentityRole<int>>().AddEntityFrameworkStores<WorkFlowContext>();
+            builder.Services.AddAuthentication("Fixture").AddScheme<AuthenticationSchemeOptions, FixtureAuthentication>("Fixture", _ => { });
+            builder.Services.AddTransient<IAccountEmailSender, SmtpAccountEmailSender>();
+        }
         builder.Services.AddAuthorization();
         builder.Services.AddSignalR();
         builder.Services.AddScoped<WorkspaceAccessService>();
@@ -53,7 +68,6 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
         builder.Services.AddScoped<GanttBL>();
         builder.Services.AddScoped<KanbanBL>();
         builder.Services.AddScoped<WorkspaceInvitationService>();
-        builder.Services.AddTransient<IAccountEmailSender, SmtpAccountEmailSender>();
         builder.Services.AddScoped<TaskDiscussion>();
         builder.Services.AddSingleton<DiscussionContent>();
         builder.Services.AddSingleton<AttachmentStorage>();
@@ -139,6 +153,16 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
         var tempRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
         if (directory.Exists && directory.Parent?.FullName == tempRoot &&
             directory.Name.StartsWith("taskflow-fixture-", StringComparison.Ordinal)) directory.Delete(recursive: true);
+    }
+
+    internal sealed class FixtureEmailSender : IAccountEmailSender
+    {
+        public List<(string Recipient, string Html)> Messages { get; } = [];
+        public Task SendAsync(string recipient, string subject, string htmlBody, CancellationToken cancellationToken = default)
+        {
+            Messages.Add((recipient, htmlBody));
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FixtureAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
