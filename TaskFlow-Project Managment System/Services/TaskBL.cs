@@ -5,14 +5,12 @@ using TaskFlow_Project_Managment_System.Models.Entities;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 using TaskFlow_Project_Managment_System.Models.Enums;
 using System.Globalization;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Configuration;
 
 namespace TaskFlow_Project_Managment_System.Services;
 
-public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, IConfiguration configuration,
-    WorkspaceAccessService workspaceAccess)
+public sealed class TaskBL(WorkFlowContext db, WorkspaceAccessService workspaceAccess,
+    AttachmentStorage attachmentStorage, ILogger<TaskBL> logger)
 {
     internal IQueryable<Models.Project> ActiveProjects(int? workspaceId) =>
         db.Projects.Where(project => workspaceId.HasValue &&
@@ -135,12 +133,14 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var tasks = includeArchived ? WorkspaceTasks(workspaceId) : ActiveTasks(workspaceId);
         var task = await WithAssignmentsAndLabels(tasks.AsNoTracking(), workspaceId)
-            .Include(t => t.projects).ThenInclude(p => p.CustomFields).Include(t => t.BoardColumn).Include(t => t.CreatedByUser)
+            .Include(t => t.projects).ThenInclude(p => p.CustomFields).Include(t => t.BoardColumn).ThenInclude(c => c.Board)
+            .Include(t => t.CreatedByUser)
             .Include(t => t.subtasks.OrderBy(s => s.Position))
-            .Include(t => t.comments.OrderByDescending(c => c.CreatedAt)).ThenInclude(c => c.User)
+            .Include(t => t.comments).ThenInclude(c => c.User)
+            .Include(t => t.comments).ThenInclude(c => c.Replies).ThenInclude(reply => reply.User)
             .Include(t => t.customFieldValues.Where(v => v.CustomField.ProjectId == v.Task.ProjectId)).ThenInclude(v => v.CustomField)
             .Include(t => t.Attachments).ThenInclude(a => a.UploadedByUser)
-            .FirstOrDefaultAsync(t => t.Id == id);
+            .AsSplitQuery().FirstOrDefaultAsync(t => t.Id == id);
         if (task is null || task.IsArchived) return new(task, [], []);
 
         var projects = await ActiveProjects(workspaceId).AsNoTracking().OrderBy(p => p.Name).ToListAsync();
@@ -152,12 +152,21 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
     public async Task<bool> DeleteAsync(int id)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable)
+            : null;
         var task = await WorkspaceTasks(workspaceId).Include(t => t.TaskLabels).Include(t => t.Attachments)
             .FirstOrDefaultAsync(t => t.Id == id);
         if (task is null) return false;
-        var attachmentPaths = task.Attachments.Select(attachment => ResolveAttachmentPath(attachment.StorageKey)).ToList();
-        db.TaskLabels.RemoveRange(task.TaskLabels); db.Tasks.Remove(task); await db.SaveChangesAsync();
-        foreach (var path in attachmentPaths) if (File.Exists(path)) File.Delete(path);
+        var cleanup = attachmentStorage.Track(task.Attachments.Select(attachment => attachment.StorageKey));
+        using (cleanup)
+        {
+            db.TaskLabels.RemoveRange(task.TaskLabels);
+            db.Tasks.Remove(task);
+            await db.SaveChangesAsync();
+            if (transaction is not null) await transaction.CommitAsync();
+        }
+        if (cleanup is not null) await attachmentStorage.ReconcileAsync(db, cleanup.MarkerPath);
         return true;
     }
 
@@ -299,113 +308,112 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         return db.SubTasks.Where(subtask => tasks.Any(task => task.Id == subtask.TaskId));
     }
 
-    public async Task<TaskOperationResult> UploadAttachmentAsync(int taskId, IFormFile? file)
+    public async Task<(bool Found, string? Error)> UploadAttachmentAsync(int taskId, IFormFile? file)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var uploadedByUserId = await workspaceAccess.GetCurrentUserIdAsync();
         if (uploadedByUserId is null || !await ActiveTasks(workspaceId).AnyAsync(t => t.Id == taskId))
-            return TaskOperationResult.NotFound;
+            return (false, null);
 
-        if (file is null || file.Length <= 0 || file.Length > MaxAttachmentSize()) return TaskOperationResult.Invalid;
-        var extension = Path.GetExtension(Path.GetFileName(file.FileName)).ToLowerInvariant();
-        if (!AllowedAttachmentExtensions().Contains(extension)) return TaskOperationResult.Invalid;
+        if (file is null || file.Length <= 0) return (true, "Choose a file with content.");
+        if (file.Length > attachmentStorage.MaxFileSize)
+            return (true, $"Choose a file no larger than {attachmentStorage.MaxFileSize / 1_048_576d:0.##} MB.");
 
-        var originalName = Path.GetFileName(file.FileName);
-        if (string.IsNullOrWhiteSpace(originalName) || originalName.Length > 255) return TaskOperationResult.Invalid;
-        var storedName = $"{Guid.NewGuid():N}{extension}";
-        var storageRoot = GetAttachmentRoot();
-        Directory.CreateDirectory(storageRoot);
-        var path = ResolveAttachmentPath(storedName);
+        var originalName = Path.GetFileName(file.FileName.Replace('\\', '/'));
+        if (string.IsNullOrWhiteSpace(originalName) || originalName.Length > 255 || originalName.Any(char.IsControl))
+            return (true, "Choose a file with a valid filename.");
+        var extension = Path.GetExtension(originalName).ToLowerInvariant();
+        if (!attachmentStorage.AllowedExtensions.Contains(extension))
+            return (true, "This file type is not supported.");
+
+        PendingAttachmentCleanup? cleanup = null;
         try
         {
-            await using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                await file.CopyToAsync(stream);
-            var attachment = new Attachment
+            if (!await AttachmentContent.MatchesAsync(file, extension))
+                return (true, "The file content does not match its extension.");
+
+            var storedName = $"{Guid.NewGuid():N}{extension}";
+            cleanup = attachmentStorage.Track([storedName])!;
+            using (cleanup)
             {
-                TaskId = taskId, UploadedByUserId = uploadedByUserId.Value, FileName = originalName,
-                StoredFileName = storedName, StorageKey = storedName,
-                ContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType,
-                FileSize = file.Length, UploadedAt = DateTime.UtcNow
-            };
-            db.Attachments.Add(attachment);
-            await db.SaveChangesAsync();
-            return TaskOperationResult.Success;
+                var path = attachmentStorage.Resolve(storedName);
+                await using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    await file.CopyToAsync(stream);
+                    if (stream.Length != file.Length) throw new IOException("Attachment upload was incomplete.");
+                }
+                db.Attachments.Add(new Attachment
+                {
+                    TaskId = taskId, UploadedByUserId = uploadedByUserId.Value, FileName = originalName,
+                    StoredFileName = storedName, StorageKey = storedName, ContentType = AttachmentContent.ContentType(extension),
+                    FileSize = file.Length, UploadedAt = DateTime.UtcNow
+                });
+                await db.SaveChangesAsync();
+            }
+            attachmentStorage.Forget(cleanup.MarkerPath);
+            return (true, null);
         }
-        catch
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException
+            or ArgumentException or DbUpdateException or System.Data.Common.DbException)
         {
-            if (File.Exists(path)) File.Delete(path);
-            throw;
+            logger.LogError(exception, "Unable to save an attachment for task {TaskId}.", taskId);
+            if (cleanup is not null) await attachmentStorage.ReconcileAsync(db, cleanup.MarkerPath);
+            return (true, "The file could not be saved. Try uploading it again.");
         }
     }
 
-    public async Task<(Stream? Content, string ContentType, string FileName)> DownloadAttachmentAsync(int taskId, int attachmentId)
+    public async Task<(bool Found, Stream? Content, string ContentType, string FileName)> DownloadAttachmentAsync(int taskId, int attachmentId)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var attachments = AttachmentsForTasks(WorkspaceTasks(workspaceId));
         var attachment = await attachments.AsNoTracking().FirstOrDefaultAsync(a => a.Id == attachmentId && a.TaskId == taskId);
-        if (attachment is null) return (null, "application/octet-stream", string.Empty);
-        var path = ResolveAttachmentPath(attachment.StorageKey);
-        if (!File.Exists(path)) return (null, "application/octet-stream", string.Empty);
-        return (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read),
-            string.IsNullOrWhiteSpace(attachment.ContentType) ? "application/octet-stream" : attachment.ContentType,
-            Path.GetFileName(attachment.FileName));
+        if (attachment is null) return (false, null, string.Empty, string.Empty);
+
+        try
+        {
+            var filename = Path.GetFileName(attachment.FileName.Replace('\\', '/'));
+            if (string.IsNullOrWhiteSpace(filename) || filename.Any(char.IsControl)) filename = "attachment";
+            var content = new FileStream(attachmentStorage.Resolve(attachment.StorageKey), FileMode.Open, FileAccess.Read, FileShare.Read);
+            return (true, content, AttachmentContent.ContentType(Path.GetExtension(filename).ToLowerInvariant()), filename);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            logger.LogWarning(exception, "Attachment {AttachmentId} for task {TaskId} is unavailable.", attachmentId, taskId);
+            return (true, null, string.Empty, string.Empty);
+        }
     }
 
-    public async Task<bool> DeleteAttachmentAsync(int taskId, int attachmentId)
+    public async Task<(bool Found, bool Deleted, string? Error)> DeleteAttachmentAsync(int taskId, int attachmentId)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
+        var actor = await workspaceAccess.GetCurrentUserIdAsync();
+        var access = workspaceId is int id ? await workspaceAccess.GetAccessAsync(id) : null;
+        if (actor is null || access is null) return (false, false, null);
+
         var attachments = AttachmentsForTasks(ActiveTasks(workspaceId));
         var attachment = await attachments.FirstOrDefaultAsync(a => a.Id == attachmentId && a.TaskId == taskId);
-        if (attachment is null) return false;
-        var path = ResolveAttachmentPath(attachment.StorageKey);
-        db.Attachments.Remove(attachment);
-        await db.SaveChangesAsync();
-        if (File.Exists(path)) File.Delete(path);
-        return true;
+        if (attachment is null || (attachment.UploadedByUserId != actor && !access.IsOwnerOrAdmin)) return (false, false, null);
+        try
+        {
+            var cleanup = attachmentStorage.Track([attachment.StorageKey])!;
+            using (cleanup)
+            {
+                db.Attachments.Remove(attachment);
+                await db.SaveChangesAsync();
+            }
+            var completed = await attachmentStorage.ReconcileAsync(db, cleanup.MarkerPath);
+            return (true, true, completed ? null : "The attachment was removed from the task. File cleanup is pending.");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException
+            or ArgumentException or DbUpdateException or System.Data.Common.DbException)
+        {
+            logger.LogError(exception, "Could not remove attachment {AttachmentId} for task {TaskId}.", attachmentId, taskId);
+            return (true, false, "The attachment could not be removed. Try again.");
+        }
     }
 
     private IQueryable<Attachment> AttachmentsForTasks(IQueryable<AllTask> tasks) =>
         db.Attachments.Where(attachment => tasks.Any(task => task.Id == attachment.TaskId));
-
-    public long MaxAttachmentSize() => Math.Clamp(configuration.GetValue<long?>("Attachments:MaxFileSizeBytes") ?? 10_485_760, 1, 100_000_000);
-
-    private HashSet<string> AllowedAttachmentExtensions() =>
-        (configuration.GetSection("Attachments:AllowedExtensions").Get<string[]>() ?? [".pdf", ".png", ".jpg", ".jpeg", ".doc", ".docx", ".xls", ".xlsx", ".txt", ".csv"])
-        .Select(extension => extension.StartsWith('.') ? extension.ToLowerInvariant() : "." + extension.ToLowerInvariant())
-        .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-    private string GetAttachmentRoot()
-    {
-        var configuredPath = configuration["Attachments:StoragePath"] ?? "App_Data/TaskAttachments";
-        var root = Path.GetFullPath(Path.IsPathRooted(configuredPath) ? configuredPath : Path.Combine(environment.ContentRootPath, configuredPath));
-        var webRoot = Path.GetFullPath(environment.WebRootPath ?? Path.Combine(environment.ContentRootPath, "wwwroot"));
-        if (root.Equals(webRoot, StringComparison.OrdinalIgnoreCase) || root.StartsWith(webRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Attachment storage must be outside wwwroot.");
-        return root;
-    }
-
-    private string ResolveAttachmentPath(string storageKey)
-    {
-        if (string.IsNullOrWhiteSpace(storageKey) || Path.GetFileName(storageKey) != storageKey)
-            throw new InvalidOperationException("Attachment storage key is invalid.");
-        var root = GetAttachmentRoot();
-        var path = Path.GetFullPath(Path.Combine(root, storageKey));
-        if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Attachment storage key is invalid.");
-        return path;
-    }
-
-    public async Task<TaskOperationResult> AddCommentAsync(int taskId, string content)
-    {
-        var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
-        var userId = await workspaceAccess.GetCurrentUserIdAsync();
-        if (userId is null || !await ActiveTasks(workspaceId).AnyAsync(t => t.Id == taskId))
-            return TaskOperationResult.NotFound;
-        if (string.IsNullOrWhiteSpace(content) || content.Trim().Length > 4000)
-            return TaskOperationResult.Invalid;
-        db.Comments.Add(new Comments { TaskId = taskId, UserId = userId.Value, Content = content.Trim(), CreatedAt = DateTime.UtcNow });
-        await db.SaveChangesAsync(); return TaskOperationResult.Success;
-    }
 
     public async Task<TaskListData?> GetListAsync(string? search, int? projectId, int? assigneeId, int? priority, int? status, int? labelId, DateTime? dueBefore, bool archived = false)
     {
