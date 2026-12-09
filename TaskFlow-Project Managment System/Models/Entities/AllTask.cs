@@ -46,7 +46,7 @@ namespace TaskFlow_Project_Managment_System.Models.Entities
         public DateTime? ArchivedAt { get; set; }
         public int? ArchivedByUserId { get; set; }
 
-
+        public ICollection<TimeEntry> TimeEntries { get; set; }= new List<TimeEntry>();
 
 
     }

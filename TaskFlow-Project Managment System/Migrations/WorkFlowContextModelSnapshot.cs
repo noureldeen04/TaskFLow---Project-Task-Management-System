@@ -750,6 +750,55 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.ToTable("TeamMembers", (string)null);
                 });
 
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.TimeEntry", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("EndTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsManualEntry")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime>("StartTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("TaskId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id")
+                        .HasName("PK_TimeEntries");
+
+                    b.HasIndex("TaskId")
+                        .HasDatabaseName("IX_TimeEntries_TaskId");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_TimeEntries_UserId")
+                        .HasFilter("[EndTime] IS NULL");
+
+                    b.HasIndex("UserId", "StartTime")
+                        .HasDatabaseName("IX_TimeEntries_UserId_StartTime");
+
+                    b.ToTable("TimeEntries", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TimeEntries_EndTime_After_StartTime", "[EndTime] IS NULL OR [EndTime] > [StartTime]");
+                        });
+                });
+
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Project", b =>
                 {
                     b.Property<int>("Id")
@@ -1289,6 +1338,27 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.TimeEntry", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.Entities.AllTask", "Task")
+                        .WithMany("TimeEntries")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_TimeEntries_Tasks");
+
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.User", "User")
+                        .WithMany("TimeEntries")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired()
+                        .HasConstraintName("FK_TimeEntries_AspNetUsers");
+
+                    b.Navigation("Task");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Project", b =>
                 {
                     b.HasOne("TaskFlow_Project_Managment_System.Models.User", null)
@@ -1361,6 +1431,8 @@ namespace TaskFlow_Project_Managment_System.Migrations
 
                     b.Navigation("TaskLabels");
 
+                    b.Navigation("TimeEntries");
+
                     b.Navigation("comments");
 
                     b.Navigation("customFieldValues");
@@ -1426,6 +1498,8 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("TaskAssignments");
 
                     b.Navigation("TeamMemberships");
+
+                    b.Navigation("TimeEntries");
 
                     b.Navigation("UploadedAttachments");
 
