@@ -36,6 +36,9 @@ namespace TaskFlow_Project_Managment_System.Context
         public DbSet<Comments> Comments { get; set; }
         public DbSet<Notification> Notifications { get; set; }
         public DbSet<WorkspaceInvitation> WorkspaceInvitations { get; set; }
+        public DbSet<TimeEntry> TimeEntries { get; set; }
+
+
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -696,6 +699,75 @@ namespace TaskFlow_Project_Managment_System.Context
                     .IsRequired(false)
                     .OnDelete(DeleteBehavior.SetNull);
             });
+
+
+            modelBuilder.Entity<TimeEntry>(e =>
+            {
+                e.ToTable("TimeEntries", table =>
+                {
+                    table.HasCheckConstraint(
+                        "CK_TimeEntries_EndTime_After_StartTime",
+                        "[EndTime] IS NULL OR [EndTime] > [StartTime]");
+                });
+
+                e.HasKey(x => x.Id)
+                    .HasName("PK_TimeEntries");
+
+                e.Property(x => x.Id)
+                    .UseIdentityColumn();
+
+                e.Property(x => x.TaskId)
+                    .IsRequired();
+
+                e.Property(x => x.UserId)
+                    .IsRequired();
+
+                e.Property(x => x.StartTime)
+                    .HasColumnType("datetime2")
+                    .IsRequired();
+
+                e.Property(x => x.EndTime)
+                    .HasColumnType("datetime2")
+                    .IsRequired(false);
+
+                e.Property(x => x.Description)
+                    .HasMaxLength(1000)
+                    .IsRequired(false);
+
+                e.Property(x => x.IsManualEntry)
+                    .HasDefaultValue(false)
+                    .IsRequired();
+
+                // Task relationship
+                e.HasOne(x => x.Task)
+                    .WithMany(x => x.TimeEntries)
+                    .HasForeignKey(x => x.TaskId)
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("FK_TimeEntries_Tasks");
+
+                // User relationship
+                e.HasOne(x => x.User)
+                    .WithMany(x => x.TimeEntries)
+                    .HasForeignKey(x => x.UserId)
+                    .OnDelete(DeleteBehavior.NoAction)
+                    .HasConstraintName("FK_TimeEntries_AspNetUsers");
+
+                // Index 1
+                e.HasIndex(x => x.TaskId)
+                    .HasDatabaseName("IX_TimeEntries_TaskId");
+
+                // Index 2
+                e.HasIndex(x => new { x.UserId, x.StartTime })
+                    .HasDatabaseName("IX_TimeEntries_UserId_StartTime");
+
+                // Index 3: One active timer per user
+                e.HasIndex(x => x.UserId)
+                    .IsUnique()
+                    .HasFilter("[EndTime] IS NULL")
+                    .HasDatabaseName("IX_TimeEntries_UserId");
+            });
+
+
         }
     }
 }

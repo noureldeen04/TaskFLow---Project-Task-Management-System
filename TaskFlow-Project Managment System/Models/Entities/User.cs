@@ -40,7 +40,8 @@ namespace TaskFlow_Project_Managment_System.Models
         public ICollection<CommentReply> CommentReplies { get; set; }
             = new List<CommentReply>();
 
-        public ICollection<ActivityLog> ActivityLogs { get; set; }
-            = new List<ActivityLog>();
+        public ICollection<ActivityLog> ActivityLogs { get; set; }= new List<ActivityLog>();
+
+        public ICollection<TimeEntry> TimeEntries { get; set; }= new List<TimeEntry>();
     }
 }
