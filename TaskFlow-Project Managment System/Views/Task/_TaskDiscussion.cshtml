@@ -1,0 +1,35 @@
+@model TaskDiscussionViewModel
+
+<section id="discussion" class="tf-card p-4 mt-3 task-discussion" aria-labelledby="discussion-heading">
+    <h2 class="h5" id="discussion-heading">Discussion</h2>
+
+    @if (TempData["DiscussionError"] is string error)
+    {
+        <p class="alert alert-danger" role="alert">@error</p>
+    }
+    @if (TempData["DiscussionSuccess"] is string success)
+    {
+        <p class="alert alert-success" role="status">@success</p>
+    }
+
+    @if (Model.Entries.Count == 0)
+    {
+        <p class="tf-muted">No comments yet.</p>
+    }
+    else
+    {
+        <ol class="discussion-thread">
+            @foreach (var comment in Model.Entries)
+            {
+                <li>
+                    <partial name="_DiscussionEntry" model="new DiscussionEntryDisplayViewModel(Model, comment)" />
+                </li>
+            }
+        </ol>
+    }
+
+    @if (Model.CanPost)
+    {
+        <partial name="_DiscussionComposer" model='new DiscussionComposerViewModel(Model.TaskId, "AddComment", "add-comment", "Comment", "Post comment")' />
+    }
+</section>

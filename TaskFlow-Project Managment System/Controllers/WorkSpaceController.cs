@@ -22,16 +22,19 @@ namespace TaskFlow_Project_Managment_System.Controllers
         private readonly WorkspaceAccessService _workspaceAccess;
         private readonly WorkspaceInvitationService _invitations;
         private readonly IWebHostEnvironment _environment;
+        private readonly AttachmentStorage _attachmentStorage;
         private readonly ILogger<WorkSpaceController> _logger;
         private const string UnavailableInvitation = "This invitation is invalid, has expired, or is no longer available.";
 
         public WorkSpaceController(WorkFlowContext context, WorkspaceAccessService workspaceAccess,
-            WorkspaceInvitationService invitations, IWebHostEnvironment environment, ILogger<WorkSpaceController> logger)
+            WorkspaceInvitationService invitations, IWebHostEnvironment environment, AttachmentStorage attachmentStorage,
+            ILogger<WorkSpaceController> logger)
         {
             _context = context;
             _workspaceAccess = workspaceAccess;
             _invitations = invitations;
             _environment = environment;
+            _attachmentStorage = attachmentStorage;
             _logger = logger;
         }
 
@@ -386,6 +389,9 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
                 var tasks = _context.Tasks.Where(task => task.projects.WorkspaceId == workspace.Id);
                 var taskIds = tasks.Select(task => task.Id);
+                var storageKeys = await _context.Attachments.Where(attachment => taskIds.Contains(attachment.TaskId))
+                    .Select(attachment => attachment.StorageKey).ToListAsync();
+                using var cleanup = _attachmentStorage.Track(storageKeys);
                 // Both task-label foreign keys use NO ACTION. Remove the links before the tasks.
                 await _context.TaskLabels.Where(link => taskIds.Contains(link.TaskId)).ExecuteDeleteAsync();
                 // Task cascades clear task dependents before the workspace deletes columns and custom fields.
@@ -407,8 +413,14 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 _context.WorkSpaces.Remove(workspace);
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
+                if (cleanup is not null)
+                {
+                    cleanup.Dispose();
+                    await _attachmentStorage.ReconcileAsync(_context, cleanup.MarkerPath);
+                }
             }
-            catch (Exception exception) when (exception is DbUpdateException or DbException)
+            catch (Exception exception) when (exception is DbUpdateException or DbException or IOException
+                or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
             {
                 _logger.LogError(exception, "Unable to delete workspace {WorkspaceId} for user {UserId}.", id, user.Id);
                 TempData["WorkspaceError"] = "The workspace could not be deleted. Try again or contact your administrator if the problem continues.";

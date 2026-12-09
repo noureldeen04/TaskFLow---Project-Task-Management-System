@@ -4,7 +4,13 @@
     ViewData["Title"] = Model.Title;
     var projects = ViewBag.Projects as IEnumerable<TaskFlow_Project_Managment_System.Models.Project> ?? Enumerable.Empty<TaskFlow_Project_Managment_System.Models.Project>();
     var destinationColumns = ViewBag.DestinationColumns as IEnumerable<BoardColumn> ?? Enumerable.Empty<BoardColumn>();
+    var discussion = ViewBag.Discussion as TaskDiscussionViewModel;
 }
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/task-discussion.css" asp-append-version="true" />
+}
+
 <div class="container py-4">
     <a asp-controller="Tasks" asp-action="Index" class="tf-muted">← All tasks</a>
     <div class="d-flex justify-content-between mt-3">
@@ -87,9 +93,20 @@
         <section class="tf-card p-4 mb-3"><h2 class="h5">Attachments</h2>@foreach(var attachment in Model.Attachments.OrderByDescending(a=>a.UploadedAt)){<div class="border-bottom py-2"><a asp-action="DownloadAttachment" asp-route-taskId="@Model.Id" asp-route-attachmentId="@attachment.Id">@attachment.FileName</a><small class="d-block tf-muted">@((attachment.FileSize / 1024d).ToString("N0")) KB · @attachment.UploadedAt.ToLocalTime().ToString("g") · @attachment.UploadedByUser.FullName</small></div>}</section>
         <section class="tf-card p-4"><h2 class="h5">Checklist</h2>@foreach(var subtask in Model.subtasks.OrderBy(s=>s.Position)){<div>@(subtask.IsCompleted ? "✓" : "○") @subtask.Title</div>}</section>
     }
-    <section class="tf-card p-4"><h2 class="h5">Comments</h2>@foreach(var comment in Model.comments){<article class="border-bottom py-2"><strong>@comment.User.FullName</strong><small class="tf-muted ms-2">@comment.CreatedAt.ToLocalTime().ToString("g")</small><p class="mb-1">@comment.Content</p></article>}</section>
+    @if (discussion is not null)
+    {
+        <partial name="_TaskDiscussion" model="discussion" />
+    }
 </div>
 @section Scripts {
+@if (discussion?.CanPost == true)
+{
+    <script defer crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/dompurify@3.5.1/dist/purify.min.js"
+            integrity="sha384-0wW2WsM7JTc/TTsxe+kNSzU+dvZH64ADzDeTAofsegjyZ0zHFqR13c2PNlRYidAV"></script>
+    <script defer crossorigin="anonymous" src="https://cdn.jsdelivr.net/npm/squire-rte@2.4.11/dist/squire.js"
+            integrity="sha384-rcwHMU6vHUcCXEtAjgxmnHZnZdhmhQbQY+zozWBI307glZi7vn5IRSVJZY2UVcDR"></script>
+    <script defer src="~/js/task-discussion.js" asp-append-version="true"></script>
+}
 <script>
 document.querySelectorAll('.task-destination-form').forEach(form => {
     const project = form.querySelector('.destination-project');

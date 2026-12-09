@@ -27,6 +27,12 @@
             <p class="tf-page-subtitle" title="@Model.Description">@descriptionPreview</p>
         </div>
         <div class="project-page-header-actions">
+            @if (!Model.IsArchived)
+            {
+                <a asp-controller="Gantt" asp-action="Index" asp-route-id="@Model.Id" class="btn tf-btn-outline">
+                    <i class="bi bi-bar-chart-steps" aria-hidden="true"></i> Project timeline
+                </a>
+            }
             @if (canManageProjects)
             {
                 <a asp-controller="Project" asp-action="Settings" asp-route-id="@Model.Id" class="btn tf-btn-primary">

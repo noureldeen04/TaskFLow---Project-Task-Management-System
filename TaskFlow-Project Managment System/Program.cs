@@ -113,7 +113,12 @@ namespace TaskFlow_Project_Managment_System
             builder.Services.AddScoped<ProjectBL>();
             builder.Services.AddScoped<KanbanBL>();
             builder.Services.AddScoped<TaskBL>();
+            builder.Services.AddScoped<TaskDiscussion>();
+            builder.Services.AddSingleton<DiscussionContent>();
+            builder.Services.AddSingleton<AttachmentStorage>();
+            builder.Services.AddHostedService<AttachmentCleanup>();
             builder.Services.AddScoped<DashboardBL>();
+            builder.Services.AddScoped<GanttBL>();
             var app = builder.Build();
 
             if (!app.Environment.IsDevelopment())
@@ -133,7 +138,7 @@ namespace TaskFlow_Project_Managment_System
                     name: "default",
                     pattern: "{controller=Home}/{action=Index}/{id?}")
                 .WithStaticAssets();
-            app.MapHub<NotificationHub>("/notificationHub");
+            app.MapHub<NotificationHub>("/notificationHub").RequireAuthorization();
 
             app.Run();
         }

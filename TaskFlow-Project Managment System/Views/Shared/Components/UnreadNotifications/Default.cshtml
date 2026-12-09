@@ -3,13 +3,13 @@
 <a asp-controller="Notifications"
    asp-action="Index"
    class="tf-icon-button tf-notification-bell"
-   aria-label="Notifications"
+   data-notification-hub="@Url.Content("~/notificationHub")"
+   aria-label="@(Model > 0 ? $"Notifications ({Model} unread)" : "Notifications")"
    title="Notifications">
     <i class="bi bi-bell" aria-hidden="true"></i>
 
     @if (Model > 0)
     {
-        <span class="tf-notification-dot"
-              aria-label="@Model unread notifications"></span>
+        <span class="tf-notification-dot" aria-hidden="true"></span>
     }
 </a>
