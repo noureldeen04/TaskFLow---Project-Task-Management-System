@@ -127,6 +127,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Settings(int id)
         {
             if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
+            if (!await _projects.CanManageProjectAsync(id)) return Forbid();
             try
             {
                 var model = await _projects.GetSettingsAsync(id);
@@ -157,6 +158,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
             ProjectSettingsViewModel model)
         {
             if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
+            if (!await _projects.CanManageProjectAsync(id)) return Forbid();
             if (id != model.Id)
             {
                 return BadRequest();
@@ -214,6 +216,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Permissions(int id, bool edit = false)
         {
             if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
+            if (!await _projects.CanManageProjectAsync(id)) return Forbid();
             var model = await _projects.GetPermissionsAsync(id);
 
             if (model is null)
@@ -235,6 +238,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
             ProjectPermissionsViewModel model)
         {
             if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
+            if (!await _projects.CanManageProjectAsync(id)) return Forbid();
             if (id != model.ProjectId)
             {
                 return BadRequest();
@@ -299,6 +303,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Archive(int id)
         {
             if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
+            if (!await _projects.CanManageProjectAsync(id)) return Forbid();
             try
             {
                 if (!await _projects.ArchiveAsync(id)) return NotFound();
@@ -324,6 +329,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Restore(int id)
         {
             if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
+            if (!await _projects.CanManageProjectAsync(id)) return Forbid();
             try
             {
                 if (!await _projects.RestoreAsync(id))
@@ -352,6 +358,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Delete(int id)
         {
             if (await CheckWorkspaceAsync(requireManagement: true) is { } denial) return denial;
+            if (!await _projects.CanManageProjectAsync(id)) return Forbid();
             try
             {
                 if (!await _projects.DeleteAsync(id))
