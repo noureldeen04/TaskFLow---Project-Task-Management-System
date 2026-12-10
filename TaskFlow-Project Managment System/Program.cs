@@ -12,7 +12,7 @@ namespace TaskFlow_Project_Managment_System
 {
     public class Program
     {
-        public static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
 
@@ -140,7 +140,8 @@ namespace TaskFlow_Project_Managment_System
                 .WithStaticAssets();
             app.MapHub<NotificationHub>("/notificationHub").RequireAuthorization();
 
-            app.Run();
+            await SystemRoles.InitializeAsync(app.Services.GetRequiredService<IServiceScopeFactory>());
+            await app.RunAsync();
         }
     }
 }

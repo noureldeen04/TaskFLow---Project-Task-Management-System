@@ -100,6 +100,8 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
                 new Comments { Id = 2, UserId = 4, TaskId = 3, Content = "Other comment", CreatedAt = DateTime.UtcNow });
             await db.SaveChangesAsync();
         }
+        if (useIdentity)
+            await SystemRoles.InitializeAsync(app.Services.GetRequiredService<IServiceScopeFactory>());
         await app.StartAsync();
         var client = useKestrel
             ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false })
