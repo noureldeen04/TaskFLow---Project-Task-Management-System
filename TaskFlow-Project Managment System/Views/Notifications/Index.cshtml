@@ -28,6 +28,10 @@
                 <article class="tf-card p-3">
                     <h2 class="h6">@notification.Title</h2>
                     <p class="mb-2">@notification.Message</p>
+                    @if ((notification.Type is "TaskMention" or "TaskReply") && Url.IsLocalUrl(notification.RelatedUrl))
+                    {
+                        <p class="mb-2"><a href="@notification.RelatedUrl">View discussion</a></p>
+                    }
 
                     <small class="tf-muted">
                         @notification.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, h:mm tt")

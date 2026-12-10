@@ -1,0 +1,248 @@
+@using System.Globalization
+@model DashboardViewModel
+
+@{
+    ViewData["Title"] = "Dashboard";
+    var widgetOptions = new (string Id, string Name)[]
+    {
+        ("task-status", "Tasks by status"), ("team-workload", "Team workload"),
+        ("project-progress", "Project progress"), ("overdue-tasks", "Overdue tasks"),
+        ("sprint-velocity", "Sprint velocity"), ("sprint-trends", "Burndown and burnup")
+    };
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/dashboard.css" asp-append-version="true" />
+}
+
+@if (Model is null)
+{
+    Layout = "_AuthLayout";
+    <section class="tf-card p-4" aria-labelledby="dashboard-heading">
+        <h1 class="tf-page-heading" id="dashboard-heading">Dashboard</h1>
+        <p class="alert alert-danger mt-3" role="alert">Workspace analytics could not be loaded.</p>
+        <a asp-action="Index" class="btn tf-btn-outline">Try again</a>
+    </section>
+}
+else
+{
+    var metrics = new (string Label, int Count, string Icon, string Tone)[]
+    {
+        ("Total active tasks", Model.Overview.TotalTasks, "bi-list-task", "primary"),
+        ("Completed", Model.Overview.CompletedTasks, "bi-check-circle", "success"),
+        ("In progress", Model.Overview.InProgressTasks, "bi-hourglass-split", "info"),
+        ("Overdue", Model.Overview.OverdueTasks, "bi-clock-history", "danger"),
+        ("Active projects", Model.Overview.ActiveProjects, "bi-kanban", "primary")
+    };
+
+    <div class="dashboard" data-dashboard data-preferences-key="taskflow-dashboard:@(Model.UserId):@(Model.WorkspaceId)">
+        <header class="dashboard-header">
+            <div>
+                <p class="dashboard-workspace"><i class="bi bi-briefcase" aria-hidden="true"></i> @Model.WorkspaceName</p>
+                <h1 class="tf-page-heading">Dashboard</h1>
+                <p class="tf-page-subtitle">Track project progress, team workload, and overdue work across this workspace.</p>
+            </div>
+            <details class="dashboard-settings" data-widget-settings hidden>
+                <summary class="btn tf-btn-outline"><i class="bi bi-sliders" aria-hidden="true"></i> Manage widgets</summary>
+                <div class="tf-card dashboard-settings-panel">
+                    <fieldset>
+                        <legend>Visible widgets</legend>
+                        @foreach (var option in widgetOptions)
+                        {
+                            <label><input type="checkbox" data-widget-toggle="@option.Id" checked /> @option.Name</label>
+                        }
+                    </fieldset>
+                    <p class="tf-muted">Settings are saved in this browser for this workspace.</p>
+                    <button type="button" class="btn tf-btn-outline btn-sm" data-reset-widgets>Restore defaults</button>
+                    <p class="visually-hidden" role="status" data-settings-status></p>
+                </div>
+            </details>
+        </header>
+
+        <dl class="dashboard-metrics" aria-label="Workspace overview">
+            @foreach (var metric in metrics)
+            {
+                <div class="tf-card dashboard-metric" data-tone="@metric.Tone">
+                    <dt>@metric.Label</dt>
+                    <dd>
+                        @metric.Count.ToString("N0")
+                        <span class="dashboard-metric-icon" aria-hidden="true"><i class="bi @metric.Icon"></i></span>
+                    </dd>
+                </div>
+            }
+        </dl>
+
+        <div class="dashboard-widgets">
+            <section id="task-status" class="tf-card dashboard-widget" data-widget aria-labelledby="task-status-heading">
+                <header>
+                    <h2 id="task-status-heading">Tasks by status</h2>
+                    <p>Current status across active tasks.</p>
+                </header>
+                @if (Model.Overview.TotalTasks == 0)
+                {
+                    <p class="dashboard-empty"><i class="bi bi-pie-chart" aria-hidden="true"></i> No active tasks yet.</p>
+                }
+                else
+                {
+                    <div class="dashboard-status-body">
+                        <div class="dashboard-status-plot" data-chart-container hidden>
+                            <canvas data-status-chart aria-hidden="true"></canvas>
+                            <div class="dashboard-status-total" aria-hidden="true">
+                                <strong>@Model.Overview.TotalTasks.ToString("N0")</strong><span>Tasks</span>
+                            </div>
+                        </div>
+                        <ul class="dashboard-status-list" aria-label="Task status counts and percentages">
+                            @foreach (var status in Model.TaskStatuses)
+                            {
+                                <li data-status-row data-label="@status.Name" data-count="@status.Count">
+                                    <span class="dashboard-legend-label"><span class="dashboard-swatch" data-status="@status.Status" aria-hidden="true"></span>@status.Name</span>
+                                    <strong>@status.Count.ToString("N0")</strong>
+                                    <span class="dashboard-percentage">@status.Percentage.ToString("0.#")%</span>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                    <p class="dashboard-chart-message" data-chart-error hidden>The chart is unavailable. Status counts are shown above.</p>
+                }
+            </section>
+
+            <section id="team-workload" class="tf-card dashboard-widget" data-widget aria-labelledby="team-workload-heading">
+                <header>
+                    <h2 id="team-workload-heading">Team workload</h2>
+                    <p>Each assigned task counts once per assignee. Shared tasks appear under each assigned member.</p>
+                </header>
+                @if (Model.Workload.Count == 0)
+                {
+                    <p class="dashboard-empty"><i class="bi bi-people" aria-hidden="true"></i> No workspace members to show.</p>
+                }
+                else
+                {
+                    @if (Model.Workload.Any(member => member.OpenAssignments > 0 || member.CompletedAssignments > 0))
+                    {
+                        <div data-chart-container hidden>
+                            <div class="dashboard-workload-plot"><canvas data-workload-chart aria-hidden="true"></canvas></div>
+                            <ul class="dashboard-workload-legend" aria-label="Workload chart legend">
+                                <li><span class="dashboard-swatch" data-assignment="open" aria-hidden="true"></span>Open</li>
+                                <li><span class="dashboard-swatch" data-assignment="completed" aria-hidden="true"></span>Completed</li>
+                            </ul>
+                            <p class="dashboard-chart-message" data-workload-limit hidden>Chart shows the 10 members with the most open assignments. The table includes every member.</p>
+                        </div>
+                        <p class="dashboard-chart-message" data-chart-error hidden>The chart is unavailable. Assignment counts are available in the table.</p>
+                    }
+                    else
+                    {
+                        <p class="dashboard-empty"><i class="bi bi-people" aria-hidden="true"></i> No tasks are assigned to workspace members.</p>
+                    }
+                    <details class="dashboard-workload-data" data-workload-details open>
+                        <summary>Assignment counts by member</summary>
+                        <div class="dashboard-table-scroll">
+                            <table class="dashboard-table" aria-label="Assignment counts by member">
+                                <thead><tr><th scope="col">Member</th><th scope="col">Open</th><th scope="col">Completed</th></tr></thead>
+                                <tbody>
+                                    @foreach (var member in Model.Workload)
+                                    {
+                                        <tr data-workload-row data-label="@member.Name" data-open="@member.OpenAssignments" data-completed="@member.CompletedAssignments">
+                                            <th scope="row">@member.Name</th><td>@member.OpenAssignments.ToString("N0")</td><td>@member.CompletedAssignments.ToString("N0")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
+                }
+            </section>
+
+            <section id="project-progress" class="tf-card dashboard-widget" data-widget aria-labelledby="project-progress-heading">
+                <header>
+                    <h2 id="project-progress-heading">Project progress</h2>
+                    <p>Completed tasks out of all active tasks per project.</p>
+                </header>
+                @if (Model.Projects.Count == 0)
+                {
+                    <p class="dashboard-empty"><i class="bi bi-kanban" aria-hidden="true"></i> No active projects yet.</p>
+                }
+                else
+                {
+                    <ul class="dashboard-project-list">
+                        @foreach (var project in Model.Projects)
+                        {
+                            <li>
+                                <div class="dashboard-project-title">
+                                    <a asp-controller="Project" asp-action="Details" asp-route-id="@project.Id">@project.Name</a>
+                                    <strong>@project.Percentage.ToString("0.#")%</strong>
+                                </div>
+                                <progress value="@project.Percentage.ToString(CultureInfo.InvariantCulture)" max="100" aria-label="Progress for @project.Name"></progress>
+                                <span class="tf-muted">@project.CompletedTasks.ToString("N0") of @project.TotalTasks.ToString("N0") tasks completed</span>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <section id="overdue-tasks" class="tf-card dashboard-widget" data-widget aria-labelledby="overdue-tasks-heading">
+                <header>
+                    <h2 id="overdue-tasks-heading">Overdue tasks</h2>
+                    <p>Open tasks past their due time. Time zone: @Model.Overdue.TimeZoneName.</p>
+                </header>
+                @if (Model.Overdue.Tasks.Count == 0)
+                {
+                    <p class="dashboard-empty"><i class="bi bi-check-circle" aria-hidden="true"></i> No overdue tasks.</p>
+                }
+                else
+                {
+                    <ul class="dashboard-overdue-list">
+                        @foreach (var task in Model.Overdue.Tasks)
+                        {
+                            <li>
+                                <div>
+                                    <a asp-controller="Task" asp-action="Details" asp-route-id="@task.Id">@task.Title</a>
+                                    <span class="dashboard-overdue-project tf-muted">@task.ProjectName</span>
+                                </div>
+                                <div>
+                                    <time datetime="@task.DueDate.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture)">@task.DueDate.ToString("g")</time>
+                                    <span class="dashboard-assignees tf-muted">@(task.Assignees.Count == 0 ? "Unassigned" : string.Join(", ", task.Assignees))</span>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                    @if (Model.Overdue.PageCount > 1)
+                    {
+                        <nav class="dashboard-pagination" aria-label="Overdue task pages">
+                            @if (Model.Overdue.Page > 1)
+                            {
+                                <a asp-action="Index" asp-route-overduePage="@(Model.Overdue.Page - 1)" asp-fragment="overdue-tasks" class="btn tf-btn-outline btn-sm">Previous</a>
+                            }
+                            <span>Page @Model.Overdue.Page of @Model.Overdue.PageCount</span>
+                            @if (Model.Overdue.Page < Model.Overdue.PageCount)
+                            {
+                                <a asp-action="Index" asp-route-overduePage="@(Model.Overdue.Page + 1)" asp-fragment="overdue-tasks" class="btn tf-btn-outline btn-sm">Next</a>
+                            }
+                        </nav>
+                    }
+                }
+            </section>
+
+            <section id="sprint-velocity" class="tf-card dashboard-widget" data-widget aria-labelledby="sprint-velocity-heading">
+                <header><h2 id="sprint-velocity-heading">Sprint velocity</h2></header>
+                <p class="dashboard-empty"><i class="bi bi-speedometer" aria-hidden="true"></i> Sprint velocity is unavailable. TaskFlow does not record sprint dates or tasks completed in each sprint.</p>
+            </section>
+
+            <section id="sprint-trends" class="tf-card dashboard-widget" data-widget aria-labelledby="sprint-trends-heading">
+                <header><h2 id="sprint-trends-heading">Burndown and burnup</h2></header>
+                <p class="dashboard-empty"><i class="bi bi-graph-up" aria-hidden="true"></i> These charts need sprint history that records changes to scope, estimates, and completion.</p>
+            </section>
+        </div>
+        <p class="tf-card dashboard-empty" data-all-widgets-hidden hidden>All widgets are hidden. Open Manage widgets to show them again.</p>
+    </div>
+}
+
+@section Scripts {
+    @if (Model is not null)
+    {
+        @if (Model.Overview.TotalTasks > 0)
+        {
+            <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js" crossorigin="anonymous"></script>
+        }
+        <script defer src="~/js/dashboard.js" asp-append-version="true"></script>
+    }
+}

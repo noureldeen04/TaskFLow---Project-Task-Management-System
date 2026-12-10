@@ -47,6 +47,18 @@
         <div class="tf-nav-group">
             @await Component.InvokeAsync("WorkspaceSwitcher")
 
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                <a asp-controller="Dashboard"
+                   asp-action="Index"
+                   class="tf-nav-link @(IsActive("Dashboard") ? "active" : "")"
+                   aria-current="@(IsActive("Dashboard") ? "page" : null)"
+                   title="Dashboard">
+                    <i class="bi bi-speedometer2" aria-hidden="true"></i>
+                    <span>Dashboard</span>
+                </a>
+            }
+
             <a asp-controller="WorkSpace"
                asp-action="Index"
                class="tf-nav-link @(IsActive("WorkSpace", "Index") ? "active" : "")"
@@ -84,6 +96,19 @@
                 <i class="bi bi-kanban" aria-hidden="true"></i>
                 <span>Kanban</span>
             </a>
+
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                <a asp-controller="Gantt"
+                   asp-action="Index"
+                   asp-route-id=""
+                   class="tf-nav-link @(IsActive("Gantt") ? "active" : "")"
+                   aria-current="@(IsActive("Gantt") ? "page" : null)"
+                   title="Gantt chart">
+                    <i class="bi bi-bar-chart-steps" aria-hidden="true"></i>
+                    <span>Gantt chart</span>
+                </a>
+            }
 
             <a asp-controller="Calendar"
                asp-action="Index"

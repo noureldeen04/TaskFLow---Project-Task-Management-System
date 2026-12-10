@@ -24,13 +24,8 @@ namespace TaskFlow_Project_Managment_System.Models
 
         public ICollection<TaskAssignee> TaskAssignments { get; set; }
             = new List<TaskAssignee>();
-        
-         public ICollection<TimeEntry> TimeEntries { get; set; }
-        = new List<TimeEntry>();   
-
         public ICollection<Comments> comments { get; set; }
             = new List<Comments>();
-
         public ICollection<TeamMember> TeamMemberships { get; set; }
             = new List<TeamMember>();
 
@@ -43,7 +38,8 @@ namespace TaskFlow_Project_Managment_System.Models
         public ICollection<CommentReply> CommentReplies { get; set; }
             = new List<CommentReply>();
 
-        public ICollection<ActivityLog> ActivityLogs { get; set; }
-            = new List<ActivityLog>();
+        public ICollection<ActivityLog> ActivityLogs { get; set; }= new List<ActivityLog>();
+
+        public ICollection<TimeEntry> TimeEntries { get; set; }= new List<TimeEntry>();
     }
 }

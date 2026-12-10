@@ -1,0 +1,58 @@
+.project-timeline [hidden] {
+    display: none !important;
+}
+
+.project-timeline .breadcrumb-item,
+.project-timeline td,
+.project-timeline th {
+    overflow-wrap: anywhere;
+}
+
+.project-timeline .tf-card-body.table-responsive th {
+    min-width: 7rem;
+}
+
+.gantt-chart {
+    min-width: 0;
+    border: 1px solid var(--tf-border);
+    border-radius: var(--tf-radius-md);
+}
+
+.gantt-chart .gantt-container {
+    --g-header-background: var(--tf-surface);
+    --g-row-color: var(--tf-surface);
+    --g-row-border-color: var(--tf-border);
+    --g-border-color: var(--tf-border);
+    --g-tick-color: var(--tf-border);
+    --g-tick-color-thick: var(--tf-text-muted);
+    --g-text-dark: var(--tf-text);
+    --g-text-muted: var(--tf-text-muted);
+    --g-today-highlight: var(--tf-primary);
+    --g-weekend-highlight-color: var(--tf-surface-subtle);
+}
+
+.gantt-chart .gantt-container .current-upper {
+    background: var(--tf-surface);
+}
+
+.gantt-chart .bar-group,
+.gantt-chart .handle-group,
+.gantt-chart .date-range-highlight {
+    visibility: hidden;
+}
+
+.gantt-chart .deadline-dot {
+    fill: var(--tf-primary);
+}
+
+.gantt-chart .deadline-label {
+    fill: var(--tf-text);
+    font-family: inherit;
+    font-size: 0.8125rem;
+    dominant-baseline: central;
+}
+
+.gantt-chart .deadline-link:hover .deadline-label,
+.gantt-chart .deadline-link:focus-visible .deadline-label {
+    text-decoration: underline;
+}

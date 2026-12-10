@@ -3,6 +3,8 @@
 @{
     var selectedWorkspace = Model.Workspaces
         .FirstOrDefault(workspace => workspace.Id == Model.SelectedWorkspaceId);
+    var fromDashboard = string.Equals(ViewContext.RouteData.Values["controller"]?.ToString(),
+        "Dashboard", StringComparison.OrdinalIgnoreCase);
 }
 
 <details class="tf-workspace-switcher">
@@ -39,6 +41,10 @@
 
                 <form asp-controller="WorkSpace" asp-action="Select" asp-route-id="@workspace.Id"
                       method="post" asp-antiforgery="true">
+                    @if (fromDashboard)
+                    {
+                        <input type="hidden" name="returnToDashboard" value="true" />
+                    }
                     <button type="submit"
                             class="tf-workspace-switcher__option @(isSelected ? "active" : "")"
                             aria-current="@(isSelected ? "page" : null)">

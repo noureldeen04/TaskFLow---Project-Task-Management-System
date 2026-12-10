@@ -1,0 +1,57 @@
+@inject TaskFlow_Project_Managment_System.Services.DiscussionContent Content
+@model DiscussionComposerViewModel
+
+@{
+    var fieldId = $"discussion-{Model.Key}";
+    var labelId = $"{fieldId}-label";
+    var editorId = $"{fieldId}-editor";
+    var optionsId = $"{fieldId}-mentions";
+    var errorId = $"{fieldId}-error";
+    var linkId = $"{fieldId}-link";
+    var storedContent = Model.StoredContent ?? string.Empty;
+}
+
+<form asp-controller="Task" asp-action="@Model.Action" asp-antiforgery="true" method="post"
+      class="discussion-composer" data-discussion-composer
+      data-mention-url="@Url.Action("MentionMembers", "Task", new { taskId = Model.TaskId })">
+    <input type="hidden" name="taskId" value="@Model.TaskId" />
+    @if (Model.CommentId is int commentId)
+    {
+        <input type="hidden" name="commentId" value="@commentId" />
+    }
+    @if (Model.ReplyId is int replyId)
+    {
+        <input type="hidden" name="replyId" value="@replyId" />
+    }
+    <input type="hidden" name="isRichText" value="false" />
+    <label id="@labelId" for="@fieldId" class="form-label">@Model.Label</label>
+    <textarea id="@fieldId" name="content" rows="3" required maxlength="4000"
+              class="form-control tf-form-control">@Content.PlainText(storedContent)</textarea>
+    <div class="discussion-rich-control" data-discussion-rich hidden>
+        <div class="discussion-toolbar" role="group" aria-label="Text formatting">
+            <button type="button" class="btn btn-sm tf-btn-outline" data-format="bold" aria-pressed="false"><b>Bold</b></button>
+            <button type="button" class="btn btn-sm tf-btn-outline" data-format="italic" aria-pressed="false"><i>Italic</i></button>
+            <button type="button" class="btn btn-sm tf-btn-outline" data-format="underline" aria-pressed="false"><u>Underline</u></button>
+            <button type="button" class="btn btn-sm tf-btn-outline" data-format="ul" aria-pressed="false">Bulleted list</button>
+            <button type="button" class="btn btn-sm tf-btn-outline" data-format="ol" aria-pressed="false">Numbered list</button>
+            <button type="button" class="btn btn-sm tf-btn-outline" data-format="code" aria-pressed="false">Code</button>
+            <button type="button" class="btn btn-sm tf-btn-outline" data-format="link">Link</button>
+        </div>
+        <div class="discussion-link-controls" data-discussion-link-controls hidden>
+            <label for="@linkId" class="form-label">Link URL</label>
+            <div class="d-flex flex-wrap gap-2">
+                <input id="@linkId" type="url" inputmode="url" class="form-control tf-form-control" placeholder="https://" disabled />
+                <button type="button" class="btn btn-sm tf-btn-outline" data-apply-link>Add link</button>
+                <button type="button" class="btn btn-sm tf-btn-outline" data-cancel-link>Cancel</button>
+            </div>
+        </div>
+        <div id="@editorId" class="tf-form-control discussion-editor" role="textbox" aria-multiline="true"
+             aria-autocomplete="list" aria-controls="@optionsId" aria-labelledby="@labelId" aria-describedby="@errorId"
+             data-editor-html="@Content.EditorHtml(storedContent)"></div>
+        <ul id="@optionsId" class="discussion-mention-options" data-mention-options role="listbox"
+            aria-label="Workspace members" hidden></ul>
+        <div class="visually-hidden" data-mention-status role="status"></div>
+    </div>
+    <p id="@errorId" class="discussion-validation" data-discussion-validation role="alert" hidden></p>
+    <button type="submit" class="btn btn-sm tf-btn-primary mt-2">@Model.ButtonText</button>
+</form>

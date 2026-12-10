@@ -42,7 +42,5 @@ namespace TaskFlow_Project_Managment_System.Models.Entities
         public int? ArchivedByUserId { get; set; }
 
 
-
-
     }
 }

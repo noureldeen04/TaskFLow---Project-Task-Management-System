@@ -5,9 +5,11 @@ namespace TaskFlow_Project_Managment_System.Models.Entities
     {
         public int Id { get; set; }
 
+        // Task relationship
         public int TaskId { get; set; }
         public AllTask Task { get; set; } = null!;
 
+        // User relationship
         public int UserId { get; set; }
         public User User { get; set; } = null!;
 
@@ -16,6 +18,6 @@ namespace TaskFlow_Project_Managment_System.Models.Entities
 
         public string? Description { get; set; }
 
-        public bool IsManualEntry { get; set; }
+        public bool IsManualEntry { get; set; } = false;
     }
 }

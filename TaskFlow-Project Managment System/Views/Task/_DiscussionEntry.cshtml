@@ -1,0 +1,84 @@
+@using System.Globalization
+@inject TaskFlow_Project_Managment_System.Services.DiscussionContent Content
+@model DiscussionEntryDisplayViewModel
+
+@{
+    var entry = Model.Entry;
+    var discussion = Model.Discussion;
+    var isReply = Model.ParentCommentId.HasValue;
+    var anchor = isReply ? $"reply-{entry.Id}" : $"comment-{entry.Id}";
+    var label = isReply ? "reply" : "comment";
+    var isAuthor = discussion.ActorId == entry.AuthorId;
+    var commentId = Model.ParentCommentId ?? entry.Id;
+    var replyId = isReply ? (int?)entry.Id : null;
+    var dateFormat = "MMM d, yyyy 'at' HH:mm 'UTC'";
+}
+
+<article id="@anchor" class="discussion-entry">
+    <header class="discussion-entry-meta">
+        <strong>@entry.AuthorName</strong>
+        <time class="tf-muted" datetime="@DateTime.SpecifyKind(entry.CreatedAt, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture)">
+            @entry.CreatedAt.ToString(dateFormat, CultureInfo.InvariantCulture)
+        </time>
+        @if (entry.UpdatedAt is DateTime editedAt)
+        {
+            <span class="tf-muted">
+                Edited <time datetime="@DateTime.SpecifyKind(editedAt, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture)">
+                    @editedAt.ToString(dateFormat, CultureInfo.InvariantCulture)
+                </time>
+            </span>
+        }
+    </header>
+    <div class="discussion-content">@Html.Raw(Content.DisplayHtml(entry.StoredContent))</div>
+
+    @if (discussion.CanPost)
+    {
+        @if (isAuthor)
+        {
+            <details class="discussion-entry-action">
+                <summary>Edit @label</summary>
+                <partial name="_DiscussionComposer"
+                         model='new DiscussionComposerViewModel(discussion.TaskId, isReply ? "EditReply" : "EditComment", $"edit-{anchor}", $"Edit {label}", "Save changes", commentId, replyId, entry.StoredContent)' />
+            </details>
+        }
+        @if (isAuthor || discussion.CanModerate)
+        {
+            var deleteAction = isReply ? "DeleteReply" : "DeleteComment";
+            var deletePrompt = entry.Replies.Count > 0 ? "Delete this comment and its replies?" : $"Delete this {label}?";
+            <form asp-controller="Task" asp-action="@deleteAction" asp-antiforgery="true" method="post"
+                  class="discussion-entry-action"
+                  data-delete-prompt="@deletePrompt" onsubmit="return confirm(this.dataset.deletePrompt);">
+                <input type="hidden" name="taskId" value="@discussion.TaskId" />
+                <input type="hidden" name="commentId" value="@commentId" />
+                @if (replyId.HasValue)
+                {
+                    <input type="hidden" name="replyId" value="@replyId.Value" />
+                }
+                <button type="submit" class="btn btn-sm btn-outline-danger">Delete @label</button>
+            </form>
+        }
+    }
+</article>
+
+@if (!isReply)
+{
+    @if (entry.Replies.Count > 0)
+    {
+        <ol class="discussion-replies" aria-label="Replies">
+            @foreach (var reply in entry.Replies)
+            {
+                <li>
+                    <partial name="_DiscussionEntry" model="new DiscussionEntryDisplayViewModel(discussion, reply, entry.Id)" />
+                </li>
+            }
+        </ol>
+    }
+    @if (discussion.CanPost)
+    {
+        <details class="discussion-entry-action discussion-reply-action">
+            <summary>Reply</summary>
+            <partial name="_DiscussionComposer"
+                     model='new DiscussionComposerViewModel(discussion.TaskId, "AddReply", $"add-reply-{entry.Id}", "Reply", "Post reply", entry.Id)' />
+        </details>
+    }
+}

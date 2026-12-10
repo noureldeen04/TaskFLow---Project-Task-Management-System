@@ -1,6 +1,8 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using System.Data;
+using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -20,15 +22,20 @@ namespace TaskFlow_Project_Managment_System.Controllers
         private readonly WorkspaceAccessService _workspaceAccess;
         private readonly WorkspaceInvitationService _invitations;
         private readonly IWebHostEnvironment _environment;
+        private readonly AttachmentStorage _attachmentStorage;
+        private readonly ILogger<WorkSpaceController> _logger;
         private const string UnavailableInvitation = "This invitation is invalid, has expired, or is no longer available.";
 
         public WorkSpaceController(WorkFlowContext context, WorkspaceAccessService workspaceAccess,
-            WorkspaceInvitationService invitations, IWebHostEnvironment environment)
+            WorkspaceInvitationService invitations, IWebHostEnvironment environment, AttachmentStorage attachmentStorage,
+            ILogger<WorkSpaceController> logger)
         {
             _context = context;
             _workspaceAccess = workspaceAccess;
             _invitations = invitations;
             _environment = environment;
+            _attachmentStorage = attachmentStorage;
+            _logger = logger;
         }
 
         [HttpGet]
@@ -50,12 +57,14 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Select(int id)
+        public async Task<IActionResult> Select(int id, [FromForm] bool returnToDashboard = false)
         {
             if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
             if (!ModelState.IsValid || id <= 0) return BadRequest();
             if (!await _workspaceAccess.TrySelectAsync(id)) return NotFound();
-            return RedirectToAction(nameof(Details), new { id });
+            return returnToDashboard
+                ? RedirectToAction(nameof(DashboardController.Index), "Dashboard")
+                : RedirectToAction(nameof(Details), new { id });
         }
 
         [HttpGet]
@@ -367,34 +376,56 @@ namespace TaskFlow_Project_Managment_System.Controllers
             var user = await _workspaceAccess.GetCurrentUserAsync();
             if (user is null) return Challenge();
 
-            var workspace = await _context.WorkSpaces
-                .Include(workspace => workspace.Members)
-                .FirstOrDefaultAsync(workspace =>
-                    workspace.Id == id &&
-                    workspace.OwnerId == user.Id);
-
-            if (workspace == null)
+            try
             {
-                return NotFound();
+                await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+                var workspace = await _context.WorkSpaces
+                    .Include(workspace => workspace.Members)
+                    .FirstOrDefaultAsync(workspace =>
+                        workspace.Id == id &&
+                        workspace.OwnerId == user.Id);
+
+                if (workspace is null) return NotFound();
+
+                var tasks = _context.Tasks.Where(task => task.projects.WorkspaceId == workspace.Id);
+                var taskIds = tasks.Select(task => task.Id);
+                var storageKeys = await _context.Attachments.Where(attachment => taskIds.Contains(attachment.TaskId))
+                    .Select(attachment => attachment.StorageKey).ToListAsync();
+                using var cleanup = _attachmentStorage.Track(storageKeys);
+                // Both task-label foreign keys use NO ACTION. Remove the links before the tasks.
+                await _context.TaskLabels.Where(link => taskIds.Contains(link.TaskId)).ExecuteDeleteAsync();
+                // Task cascades clear task dependents before the workspace deletes columns and custom fields.
+                await tasks.ExecuteDeleteAsync();
+
+                // Keep the deletion event even after the workspace is removed.
+                _context.ActivityLogs.Add(CreateWorkspaceActivity(
+                    workspaceId: null,
+                    entityId: workspace.Id,
+                    userId: user.Id,
+                    actionType: ActivityActionType.Deleted,
+                    description: $"Workspace '{workspace.Name}' was deleted."));
+
+                foreach (var member in workspace.Members)
+                {
+                    member.WorkspaceId = null;
+                }
+
+                _context.WorkSpaces.Remove(workspace);
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+                if (cleanup is not null)
+                {
+                    cleanup.Dispose();
+                    await _attachmentStorage.ReconcileAsync(_context, cleanup.MarkerPath);
+                }
             }
-
-            var deletedWorkspaceName = workspace.Name;
-
-            // Keep the deletion event even after the workspace is removed.
-            _context.ActivityLogs.Add(CreateWorkspaceActivity(
-                workspaceId: null,
-                entityId: workspace.Id,
-                userId: user.Id,
-                actionType: ActivityActionType.Deleted,
-                description: $"Workspace '{deletedWorkspaceName}' was deleted."));
-
-            foreach (var member in workspace.Members)
+            catch (Exception exception) when (exception is DbUpdateException or DbException or IOException
+                or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
             {
-                member.WorkspaceId = null;
+                _logger.LogError(exception, "Unable to delete workspace {WorkspaceId} for user {UserId}.", id, user.Id);
+                TempData["WorkspaceError"] = "The workspace could not be deleted. Try again or contact your administrator if the problem continues.";
+                return RedirectToAction(nameof(Index));
             }
-
-            _context.WorkSpaces.Remove(workspace);
-            await _context.SaveChangesAsync();
 
             _workspaceAccess.ForgetSelectionIfMatches(id);
 
