@@ -24,6 +24,9 @@ namespace TaskFlow_Project_Managment_System.Models
 
         public ICollection<TaskAssignee> TaskAssignments { get; set; }
             = new List<TaskAssignee>();
+        
+         public ICollection<TimeEntry> TimeEntries { get; set; }
+        = new List<TimeEntry>();   
 
         public ICollection<Comments> comments { get; set; }
             = new List<Comments>();

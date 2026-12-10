@@ -29,6 +29,7 @@ namespace TaskFlow_Project_Managment_System.Context
         public DbSet<BoardColumn> BoardColumns { get; set; }
         public DbSet<TaskAssignee> TaskAssignees { get; set; }
         public DbSet<SubTask> SubTasks { get; set; }
+        public DbSet<TimeEntry> TimeEntries { get; set; }
         public DbSet<Label> Labels { get; set; }
         public DbSet<TaskLabel> TaskLabels { get; set; }
         public DbSet<CustomField> CustomFields { get; set; }
@@ -295,6 +296,53 @@ namespace TaskFlow_Project_Managment_System.Context
                     .HasForeignKey(assignment => assignment.UserId)
                     .OnDelete(DeleteBehavior.Restrict);
             });
+
+            
+            modelBuilder.Entity<TimeEntry>(e =>
+            {
+                e.ToTable("TimeEntries");
+
+                e.HasKey(entry => entry.Id);
+
+                e.Property(entry => entry.StartTime)
+                    .IsRequired();
+
+                e.Property(entry => entry.EndTime)
+                    .IsRequired(false);
+
+                e.Property(entry => entry.Description)
+                    .HasMaxLength(1000);
+
+                e.Property(entry => entry.IsManualEntry)
+                    .IsRequired()
+                    .HasDefaultValue(false);
+
+                e.HasOne(entry => entry.Task)
+                    .WithMany(task => task.TimeEntries)
+                    .HasForeignKey(entry => entry.TaskId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                e.HasOne(entry => entry.User)
+                    .WithMany(user => user.TimeEntries)
+                    .HasForeignKey(entry => entry.UserId)
+                    .IsRequired()
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                e.HasIndex(entry => entry.TaskId);
+
+                e.HasIndex(entry => new
+                {
+                    entry.UserId,
+                    entry.StartTime
+                });
+
+                // One active timer per user
+                e.HasIndex(entry => entry.UserId)
+                    .IsUnique()
+                    .HasFilter("[EndTime] IS NULL");
+            });
+
 
             modelBuilder.Entity<SubTask>(e =>
             {

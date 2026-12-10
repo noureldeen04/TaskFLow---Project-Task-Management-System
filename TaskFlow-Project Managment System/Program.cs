@@ -113,7 +113,9 @@ namespace TaskFlow_Project_Managment_System
             builder.Services.AddScoped<ProjectBL>();
             builder.Services.AddScoped<KanbanBL>();
             builder.Services.AddScoped<TaskBL>();
+            builder.Services.AddScoped<TimeTrackingBL>();
             var app = builder.Build();
+
 
             if (!app.Environment.IsDevelopment())
             {

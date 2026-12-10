@@ -1,0 +1,221 @@
+
+@using TaskFlow_Project_Managment_System.Services
+
+@{
+    ViewData["Title"] = "Time Tracking Reports";
+
+    var taskReports =
+        ViewBag.TaskReports as IReadOnlyList<TimeTrackingBL.TaskTimeReport>
+        ?? Array.Empty<TimeTrackingBL.TaskTimeReport>();
+
+    var teamReports =
+        ViewBag.TeamReports as IReadOnlyList<TimeTrackingBL.TeamProductivityReport>
+        ?? Array.Empty<TimeTrackingBL.TeamProductivityReport>();
+
+    var totalHours = teamReports.Sum(x => x.TotalHours);
+    var totalEntries = teamReports.Sum(x => x.CompletedEntries);
+}
+
+<div class="container-fluid py-4">
+
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+        <div>
+            <h1 class="tf-page-heading">Time Tracking Reports</h1>
+            <p class="tf-page-subtitle">
+                Analyze recorded time and team productivity.
+            </p>
+        </div>
+
+        <a asp-controller="TimeTracking"
+           asp-action="Index"
+           class="btn tf-btn-outline">
+            <i class="bi bi-arrow-left me-1"></i>
+            Back to Time Tracking
+        </a>
+    </div>
+
+    <!-- Summary Cards -->
+    <div class="row g-3 mb-4">
+
+        <div class="col-md-4">
+            <div class="tf-card p-4 h-100">
+                <div class="text-secondary mb-2">
+                    <i class="bi bi-clock-history me-2"></i>
+                    Total Tracked Hours
+                </div>
+                <div class="fs-2 fw-semibold">
+                    @totalHours.ToString("N2")
+                    <small class="fs-6 text-secondary">hrs</small>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="tf-card p-4 h-100">
+                <div class="text-secondary mb-2">
+                    <i class="bi bi-people me-2"></i>
+                    Team Members
+                </div>
+                <div class="fs-2 fw-semibold">
+                    @teamReports.Count
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-4">
+            <div class="tf-card p-4 h-100">
+                <div class="text-secondary mb-2">
+                    <i class="bi bi-list-check me-2"></i>
+                    Completed Time Entries
+                </div>
+                <div class="fs-2 fw-semibold">
+                    @totalEntries
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Estimated vs Actual -->
+    <div class="tf-card p-4 mb-4">
+
+        <div class="mb-3">
+            <h5 class="mb-1">Estimated vs Actual Time</h5>
+            <p class="text-secondary mb-0">
+                Compare estimated task hours with recorded hours.
+            </p>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table tf-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Task</th>
+                        <th>Estimated Hours</th>
+                        <th>Actual Hours</th>
+                        <th>Difference</th>
+                        <th>Performance</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var report in taskReports)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@report.TaskTitle</td>
+
+                            <td>
+                                @(report.EstimatedHours?.ToString("N2") ?? "Not set")
+                            </td>
+
+                            <td>@report.ActualHours.ToString("N2")</td>
+
+                            <td>
+                                @(report.DifferenceHours?.ToString("+0.00;-0.00;0.00")
+                                    ?? "N/A")
+                            </td>
+
+                            <td>
+                                @if (report.EstimatedHours is null)
+                                {
+                                    <span class="badge bg-secondary">No estimate</span>
+                                }
+                                else if (report.DifferenceHours <= 0)
+                                {
+                                    <span class="badge bg-success">Within estimate</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-warning text-dark">Over estimate</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+
+                    @if (taskReports.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="5">
+                                <div class="tf-empty-state">
+                                    No task time data available yet.
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Team Productivity -->
+    <div class="tf-card p-4">
+
+        <div class="mb-3">
+            <h5 class="mb-1">Team Productivity</h5>
+            <p class="text-secondary mb-0">
+                Recorded working hours for each team member.
+            </p>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table tf-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Team Member</th>
+                        <th>Completed Entries</th>
+                        <th>Total Hours</th>
+                        <th>Share of Team Hours</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var member in teamReports)
+                    {
+                        var percentage = totalHours > 0
+                            ? member.TotalHours / totalHours * 100
+                            : 0;
+
+                        <tr>
+                            <td class="fw-semibold">@member.UserName</td>
+
+                            <td>@member.CompletedEntries</td>
+
+                            <td>@member.TotalHours.ToString("N2") hrs</td>
+
+                            <td style="min-width: 180px;">
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="progress flex-grow-1"
+                                         role="progressbar"
+                                         aria-valuenow="@percentage"
+                                         aria-valuemin="0"
+                                         aria-valuemax="100"
+                                         style="height: 8px;">
+                                        <div class="progress-bar"
+                                             style="width: @percentage.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)%">
+                                        </div>
+                                    </div>
+
+                                    <small class="text-secondary">
+                                        @percentage.ToString("F1")%
+                                    </small>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+
+                    @if (teamReports.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="4">
+                                <div class="tf-empty-state">
+                                    No team productivity data available yet.
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
