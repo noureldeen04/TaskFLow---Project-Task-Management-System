@@ -24,6 +24,10 @@
             @workspaceError
         </div>
     }
+    @if (TempData["WorkspaceMemberSuccess"] is string membershipSuccess)
+    {
+        <div class="workspace-message workspace-message--success" role="status">@membershipSuccess</div>
+    }
 
     <dialog id="createWorkspaceDialog"
             class="workspace-form-dialog"

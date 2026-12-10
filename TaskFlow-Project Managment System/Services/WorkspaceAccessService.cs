@@ -4,13 +4,12 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
 using TaskFlow_Project_Managment_System.Models;
-using TaskFlow_Project_Managment_System.Models.Enums;
 
 namespace TaskFlow_Project_Managment_System.Services;
 
-public sealed record WorkspaceAccess(int WorkspaceId, bool IsOwner, bool IsMember, WorkspaceRole EffectiveRole)
+public sealed record WorkspaceAccess(int WorkspaceId, bool IsOwner, bool IsMember, bool IsAdmin)
 {
-    public bool IsOwnerOrAdmin => IsOwner || EffectiveRole == WorkspaceRole.Admin;
+    public bool IsOwnerOrAdmin => IsOwner || IsAdmin;
 }
 
 public sealed class WorkspaceAccessService(
@@ -21,6 +20,7 @@ public sealed class WorkspaceAccessService(
     private const string SelectionCookie = "SelectedWorkspaceId";
     private Task<User?>? _currentUser;
     private Task<int?>? _selectedWorkspaceId;
+    private Task<bool>? _isAdmin;
 
     public Task<User?> GetCurrentUserAsync() => _currentUser ??=
         httpContextAccessor.HttpContext?.User is { Identity.IsAuthenticated: true } principal
@@ -29,13 +29,22 @@ public sealed class WorkspaceAccessService(
 
     public async Task<int?> GetCurrentUserIdAsync() => (await GetCurrentUserAsync())?.Id;
 
+    private Task<bool> IsAdminAsync(User user) => _isAdmin ??= userManager.IsInRoleAsync(user, SystemRoles.Admin);
+
     public async Task<IQueryable<WorkSpace>> QueryAccessibleWorkspacesAsync()
     {
         var user = await GetCurrentUserAsync();
-        return user is null
-            ? db.WorkSpaces.Where(workspace => false)
-            : db.WorkSpaces.Where(workspace =>
-                workspace.OwnerId == user.Id || workspace.Id == user.WorkspaceId);
+        if (user is null) return db.WorkSpaces.Where(workspace => false);
+        if (await IsAdminAsync(user)) return db.WorkSpaces;
+        return db.WorkSpaces.Where(workspace => workspace.OwnerId == user.Id || workspace.Id == user.WorkspaceId);
+    }
+
+    public async Task<IQueryable<WorkSpace>> QueryManageableWorkspacesAsync()
+    {
+        var user = await GetCurrentUserAsync();
+        if (user is null) return db.WorkSpaces.Where(workspace => false);
+        if (await IsAdminAsync(user)) return db.WorkSpaces;
+        return db.WorkSpaces.Where(workspace => workspace.OwnerId == user.Id);
     }
 
     public async Task<WorkspaceAccess?> GetAccessAsync(int workspaceId)
@@ -43,9 +52,12 @@ public sealed class WorkspaceAccessService(
         var user = await GetCurrentUserAsync();
         if (user is null || workspaceId <= 0) return null;
 
-        var workspace = await (await QueryAccessibleWorkspacesAsync())
-            .AsNoTracking()
-            .FirstOrDefaultAsync(item => item.Id == workspaceId);
+        var isAdmin = await IsAdminAsync(user);
+        var workspace = await db.WorkSpaces.AsNoTracking()
+            .Where(item => item.Id == workspaceId &&
+                (isAdmin || item.OwnerId == user.Id || item.Id == user.WorkspaceId))
+            .Select(item => new { item.Id, item.OwnerId })
+            .SingleOrDefaultAsync();
         if (workspace is null) return null;
 
         var isOwner = workspace.OwnerId == user.Id;
@@ -53,7 +65,7 @@ public sealed class WorkspaceAccessService(
             workspace.Id,
             isOwner,
             workspace.Id == user.WorkspaceId,
-            isOwner ? WorkspaceRole.Admin : user.WorkspaceRole);
+            isAdmin);
     }
 
     public Task<int?> GetSelectedWorkspaceIdAsync() =>

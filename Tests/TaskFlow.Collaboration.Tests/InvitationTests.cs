@@ -169,6 +169,7 @@ public sealed class InvitationTests
         var member = await context.Users.AsNoTracking().SingleAsync(u => u.Email == InvitedEmail);
         Assert.Equal(10, member.WorkspaceId);
         Assert.Equal(WorkspaceRole.Member, member.WorkspaceRole);
+        Assert.Equal(new[] { SystemRoles.User }, await check.ServiceProvider.GetRequiredService<UserManager<User>>().GetRolesAsync(member));
         Assert.Equal("Accepted", (await context.Set<WorkspaceInvitation>().SingleAsync()).Status);
         Assert.Contains("no longer available", await Follow(fixture, await Send(fixture, link)));
     }
@@ -199,6 +200,47 @@ public sealed class InvitationTests
         Assert.Equal(WorkspaceRole.Admin, after.WorkspaceRole);
         Assert.Equal(ownsInvitedWorkspace ? userId : 1, (await db.WorkSpaces.FindAsync(10))!.OwnerId);
         Assert.Equal(expectedStatus, (await db.Set<WorkspaceInvitation>().SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task ExistingCookieRefreshesAfterPromotionAndLeavingThenInvitationJoinsAsUser()
+    {
+        await using var fixture = await CollaborationFixture.CreateAsync(useIdentity: true);
+        var userId = await CreateUser(fixture, InvitedEmail);
+        await fixture.AssignRoleAsync(userId, SystemRoles.User);
+        await using var scope = fixture.App.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
+        var member = (await db.Users.FindAsync(userId))!;
+        member.WorkspaceId = 20;
+        await db.SaveChangesAsync();
+
+        await SignIn(fixture, InvitedEmail);
+        var outside = await Send(fixture, "/WorkSpace/Details/10");
+        Assert.Equal(HttpStatusCode.NotFound, outside.StatusCode);
+        await fixture.AssignRoleAsync(userId, SystemRoles.Admin);
+        using var gained = await Send(fixture, "/WorkSpace/Details/10");
+        Assert.Equal(HttpStatusCode.OK, gained.StatusCode);
+        Assert.Contains(gained.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith(".AspNetCore.Identity.Application="));
+
+        var home = await Follow(fixture, await Send(fixture, "/WorkSpace/Details/20"));
+        await PostForm(fixture, "/WorkSpace/Select", home, new() { ["id"] = "20" });
+        Assert.Equal("20", cookies.GetCookies(Origin)["SelectedWorkspaceId"]?.Value);
+        using var left = await PostForm(fixture, "/WorkSpace/LeaveWorkspace", home, new() { ["workspaceId"] = "20" });
+        Assert.Equal("/WorkSpace", left.Headers.Location?.OriginalString);
+        Assert.Null(cookies.GetCookies(Origin)["SelectedWorkspaceId"]);
+        using var lost = await Send(fixture, "/WorkSpace/Details/10");
+        Assert.Equal(HttpStatusCode.NotFound, lost.StatusCode);
+        Assert.Contains(lost.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith(".AspNetCore.Identity.Application="));
+        Assert.NotNull(cookies.GetCookies(Origin)[".AspNetCore.Identity.Application"]);
+
+        var link = await CreateLink(fixture);
+        var review = await Follow(fixture, await Send(fixture, link));
+        var accepted = await PostForm(fixture, "/WorkSpace/AcceptInvitation", review, new() { ["proof"] = Field(review, "proof") });
+        Assert.Equal("/WorkSpace/Details/10", accepted.Headers.Location?.OriginalString);
+        await db.Entry(member).ReloadAsync();
+        Assert.Equal(10, member.WorkspaceId);
+        Assert.Equal(new[] { SystemRoles.User }, await scope.ServiceProvider.GetRequiredService<UserManager<User>>().GetRolesAsync(member));
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(fixture, "/WorkSpace/Details/20")).StatusCode);
     }
 
     [Theory]

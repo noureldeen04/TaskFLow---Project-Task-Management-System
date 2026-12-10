@@ -73,6 +73,7 @@ public sealed class DiscussionTests
         Assert.Equal(2, await db.Notifications.CountAsync());
         using var denied = await fixture.PostAsync("/Task/DeleteReply", fields);
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        await fixture.AssignRoleAsync(3, SystemRoles.Admin);
         using var deleted = await fixture.PostAsync("/Task/DeleteReply", fields, userId: 3);
         Assert.Equal(HttpStatusCode.Redirect, deleted.StatusCode);
         Assert.False(await db.CommentReplies.AnyAsync());

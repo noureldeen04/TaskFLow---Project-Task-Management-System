@@ -1,6 +1,10 @@
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using TaskFlow_Project_Managment_System.Context;
+using TaskFlow_Project_Managment_System.Models;
 
 namespace TaskFlow_Project_Managment_System.Services;
 
@@ -8,6 +12,61 @@ internal static class SystemRoles
 {
     public const string Admin = "Admin";
     public const string User = "User";
+
+    // Use the caller's transaction so the account role and workspace membership commit together.
+    public static async Task<IdentityResult> SetRoleAsync(UserManager<User> users, User user, string role)
+    {
+        var previousRole = role == Admin ? User : Admin;
+        if (!await users.IsInRoleAsync(user, role))
+        {
+            var added = await users.AddToRoleAsync(user, role);
+            if (!added.Succeeded) return added;
+        }
+
+        return await users.IsInRoleAsync(user, previousRole)
+            ? await users.RemoveFromRoleAsync(user, previousRole)
+            : IdentityResult.Success;
+    }
+
+    public static async Task RefreshCookieRolesAsync(CookieValidatePrincipalContext context)
+    {
+        await SecurityStampValidator.ValidatePrincipalAsync(context);
+        if (context.Principal is not { } principal) return;
+
+        // Keep ordinary security-stamp validation and renew the ticket only if its roles changed.
+        await using var scope = context.HttpContext.RequestServices.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+        if (!int.TryParse(users.GetUserId(principal), out var userId)) return;
+        var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
+        var roles = await ReadRoles(db).Where(role => role.UserId == userId)
+            .Select(role => role.Name).ToListAsync(context.HttpContext.RequestAborted);
+        if (principal.IsInRole(Admin) == roles.Contains(Admin) &&
+            principal.IsInRole(User) == roles.Contains(User)) return;
+
+        var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<User>>();
+        var user = await signIn.ValidateSecurityStampAsync(principal);
+        if (user is null)
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+            return;
+        }
+
+        context.ReplacePrincipal(await signIn.CreateUserPrincipalAsync(user));
+        context.ShouldRenew = true;
+    }
+
+    public static IQueryable<SystemRoleAssignment> ReadRoles(WorkFlowContext db) =>
+        from membership in db.UserRoles
+        join role in db.Roles on membership.RoleId equals role.Id
+        where role.Name == Admin || role.Name == User
+        select new SystemRoleAssignment { UserId = membership.UserId, Name = role.Name! };
+
+    public sealed class SystemRoleAssignment
+    {
+        public int UserId { get; init; }
+        public required string Name { get; init; }
+    }
 
     public static async Task InitializeAsync(IServiceScopeFactory scopes)
     {

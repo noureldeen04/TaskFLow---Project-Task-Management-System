@@ -11,6 +11,7 @@
 
     var latestActivities = orderedActivities.Take(2).ToList();
     var olderActivities = orderedActivities.Skip(2).ToList();
+    var canManage = ViewData["CanManageWorkspace"] is true;
 }
 
 <section class="workspace-page">
@@ -30,13 +31,16 @@
             <small class="tf-muted">
                 Created @Model.CreatedAt.ToString("dd MMM yyyy")
             </small>
+            @if (ViewData["ViewerRole"] is string role)
+            {
+                <span class="tf-badge tf-badge-primary">Your role: @role</span>
+            }
         </div>
 
         <div class="workspace-header-actions">
-            @if (ViewData["CanManageInvitations"] is true)
+            @if (canManage)
             {
                 <a asp-action="Settings" asp-route-id="@Model.Id" class="btn tf-btn-outline">Workspace Settings</a>
-            }
             <button type="button"
                     class="btn tf-btn-outline"
                     onclick="document.getElementById('editWorkspaceDialog').showModal()">
@@ -48,8 +52,19 @@
                     onclick="document.getElementById('deleteWorkspaceDialog').showModal()">
                 Delete Workspace
             </button>
+            }
+            @if (ViewData["CanLeaveWorkspace"] is true)
+            {
+                <form asp-action="LeaveWorkspace" method="post" asp-antiforgery="true"
+                      onsubmit="return confirm('Leave this workspace and remove your team memberships and task assignments here?');">
+                    <input type="hidden" name="workspaceId" value="@Model.Id" />
+                    <button type="submit" class="btn tf-btn-outline workspace-btn-delete">Leave Workspace</button>
+                </form>
+            }
         </div>
 
+        @if (canManage)
+        {
         <dialog id="editWorkspaceDialog"
                 class="workspace-form-dialog"
                 aria-labelledby="editWorkspaceTitle">
@@ -129,18 +144,27 @@
                 </form>
             </div>
         </dialog>
+        }
     </header>
+
+    @if (TempData["WorkspaceMemberError"] is string membershipError)
+    {
+        <div class="workspace-message workspace-message--error" role="alert">@membershipError</div>
+    }
 
     <div class="workspace-details-grid">
         <div class="workspace-teams">
             <div class="workspace-teams__header">
                 <h2>My Teams</h2>
 
-                <button type="button"
+                @if (canManage)
+                {
+                    <button type="button"
                         class="btn tf-btn-primary"
                         onclick="document.getElementById('createTeamDialog').showModal()">
                     Create Team
-                </button>
+                    </button>
+                }
             </div>
 
             @if (TempData["TeamMemberError"] is string teamMemberError)
@@ -157,6 +181,8 @@
                 </div>
             }
 
+            @if (canManage)
+            {
             <dialog id="createTeamDialog"
                     class="workspace-form-dialog"
                     aria-labelledby="createTeamTitle">
@@ -201,6 +227,7 @@
                     </div>
                 </form>
             </dialog>
+            }
 
             @if (Model.Teams.Count == 0)
             {
@@ -244,6 +271,8 @@
                                                     @member.FullName
                                                 </span>
 
+                                                @if (canManage)
+                                                {
                                                 <form asp-controller="Teams"
                                                       asp-action="RemoveMember"
                                                       method="post"
@@ -260,6 +289,7 @@
                                                         <i class="bi bi-trash" aria-hidden="true"></i>
                                                     </button>
                                                 </form>
+                                                }
                                             </div>
                                         }
                                     </div>
@@ -269,7 +299,7 @@
                                     <p class="tf-muted">No members in this Team yet.</p>
                                 }
 
-                                @if (availableMembers.Count > 0)
+                                @if (canManage && availableMembers.Count > 0)
                                 {
                                     <form asp-controller="Teams"
                                           asp-action="AddMember"
@@ -301,13 +331,13 @@
                                         </button>
                                     </form>
                                 }
-                                else if (Model.Members.Count == 0)
+                                else if (canManage && Model.Members.Count == 0)
                                 {
                                     <p class="tf-muted">
                                         There are no Workspace members available to add.
                                     </p>
                                 }
-                                else
+                                else if (canManage)
                                 {
                                     <p class="tf-muted">
                                         All Workspace members are already in this Team.
@@ -315,6 +345,8 @@
                                 }
                             </div>
 
+                            @if (canManage)
+                            {
                             <div class="workspace-header-actions">
                                 <button type="button"
                                         class="btn tf-btn-outline workspace-icon-button"
@@ -413,6 +445,7 @@
                                     </form>
                                 </div>
                             </dialog>
+                            }
                         </article>
                     }
                 </div>
@@ -429,7 +462,7 @@
             <div class="workspace-message workspace-message--success" role="status">@invitationSuccess</div>
         }
 
-        @if (ViewData["CanManageInvitations"] is true)
+        @if (canManage)
         {
             <section class="workspace-invitations">
                 <header class="workspace-invitations__header">

@@ -72,6 +72,7 @@ namespace TaskFlow_Project_Managment_System
 
             builder.Services.ConfigureApplicationCookie(options =>
             {
+                options.Events.OnValidatePrincipal = SystemRoles.RefreshCookieRolesAsync;
                 options.LoginPath = "/Account/Login";
                 options.LogoutPath = "/Account/Logout";
                 options.AccessDeniedPath = "/Account/AccessDenied";

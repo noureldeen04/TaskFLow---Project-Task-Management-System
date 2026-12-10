@@ -185,6 +185,13 @@ public sealed class WorkspaceInvitationService(
             var alreadyHasAccess = invitation.WorkSpace.OwnerId == user.Id || user.WorkspaceId == workspaceId;
             if (!alreadyHasAccess)
             {
+                var role = await SystemRoles.SetRoleAsync(userManager, user, SystemRoles.User);
+                if (!role.Succeeded)
+                {
+                    logger.LogWarning("Workspace invitation role update failed for user {UserId}: {Codes}.",
+                        user.Id, string.Join(", ", role.Errors.Select(error => error.Code)));
+                    return (InvitationAcceptanceResult.Retry, 0);
+                }
                 user.WorkspaceId = workspaceId;
                 user.WorkspaceRole = WorkspaceRole.Member;
             }
@@ -193,8 +200,9 @@ public sealed class WorkspaceInvitationService(
             await transaction.CommitAsync(cancellationToken);
             return (alreadyHasAccess ? InvitationAcceptanceResult.AlreadyHasAccess : InvitationAcceptanceResult.Accepted, workspaceId);
         }
-        catch (Exception exception) when (IsWriteConflict(exception))
+        catch (Exception exception) when (exception is DbUpdateException or InvalidOperationException || IsWriteConflict(exception))
         {
+            logger.LogWarning(exception, "Unable to commit workspace invitation acceptance.");
             return (InvitationAcceptanceResult.Retry, 0);
         }
     }

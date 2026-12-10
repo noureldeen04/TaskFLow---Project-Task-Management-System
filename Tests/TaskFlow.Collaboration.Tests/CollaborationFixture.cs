@@ -49,6 +49,8 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
             builder.Configuration["Application:PublicBaseUrl"] = "https://localhost";
             builder.Services.AddIdentity<User, IdentityRole<int>>(options => options.SignIn.RequireConfirmedEmail = true)
                 .AddEntityFrameworkStores<WorkFlowContext>();
+            builder.Services.ConfigureApplicationCookie(options =>
+                options.Events.OnValidatePrincipal = SystemRoles.RefreshCookieRolesAsync);
             builder.Services.AddScoped<EmailOtpService>();
             builder.Services.AddScoped<PasswordRecoveryService>();
             builder.Services.AddSingleton<OtpRequestRateLimiter>();
@@ -98,16 +100,31 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
                 new AllTask { Id = 3, Title = "Other fixture", ProjectId = 20, BoardColumnId = 20, CreatedByUserId = 4 });
             db.Comments.AddRange(new Comments { Id = 1, UserId = 2, TaskId = 1, Content = "Literal <b>old text</b>", CreatedAt = DateTime.UtcNow },
                 new Comments { Id = 2, UserId = 4, TaskId = 3, Content = "Other comment", CreatedAt = DateTime.UtcNow });
+            foreach (var user in db.Users.Local)
+            {
+                user.UserName = user.Email;
+                user.SecurityStamp = Guid.NewGuid().ToString("N");
+                user.NormalizedUserName = user.Email?.ToUpperInvariant();
+                user.NormalizedEmail = user.NormalizedUserName;
+            }
             await db.SaveChangesAsync();
         }
-        if (useIdentity)
-            await SystemRoles.InitializeAsync(app.Services.GetRequiredService<IServiceScopeFactory>());
+        await SystemRoles.InitializeAsync(app.Services.GetRequiredService<IServiceScopeFactory>());
         await app.StartAsync();
         var client = useKestrel
             ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false })
                 { BaseAddress = new Uri(app.Urls.Single()) }
             : app.GetTestClient();
         return new CollaborationFixture(app, client, directory);
+    }
+
+    public async Task AssignRoleAsync(int userId, string role)
+    {
+        await using var scope = App.Services.CreateAsyncScope();
+        var manager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+        var user = await manager.FindByIdAsync(userId.ToString());
+        Assert.NotNull(user);
+        Assert.True((await SystemRoles.SetRoleAsync(manager, user, role)).Succeeded);
     }
 
     public Task<HttpResponseMessage> SendAsync(string path, int? userId = 2, HttpContent? body = null) =>

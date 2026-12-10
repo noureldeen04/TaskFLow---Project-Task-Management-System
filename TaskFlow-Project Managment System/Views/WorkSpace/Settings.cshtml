@@ -38,10 +38,25 @@
                     @foreach (var member in Model.Members)
                     {
                         <tr>
-                            <td><strong>@member.Name</strong></td>
+                            <td>
+                                <strong>@member.Name</strong>
+                                @if (member.IsOwner)
+                                {
+                                    <span class="tf-badge tf-badge-primary">Owner</span>
+                                }
+                            </td>
                             <td>@member.Email</td>
-                            <td><span class="tf-badge tf-badge-primary">@member.Role</span></td>
+                            <td><span class="tf-badge tf-badge-primary">@(member.Role ?? "Unassigned")</span></td>
                             <td class="text-end">
+                                @if (member.CanPromote)
+                                {
+                                    <form asp-action="PromoteMember" method="post" asp-antiforgery="true"
+                                          onsubmit="return confirm('Give this member Admin access to every workspace on TaskFlow?');">
+                                        <input type="hidden" name="workspaceId" value="@Model.WorkspaceId" />
+                                        <input type="hidden" name="userId" value="@member.Id" />
+                                        <button type="submit" class="btn tf-btn-outline">Promote to Admin</button>
+                                    </form>
+                                }
                                 @if (member.CanRemove)
                                 {
                                     <form asp-action="RemoveMember" method="post" asp-antiforgery="true"
