@@ -59,14 +59,13 @@
                 </a>
             }
 
-            <a asp-controller="WorkSpace"
-               asp-action="Index"
-               class="tf-nav-link @(IsActive("WorkSpace", "Index") ? "active" : "")"
-               aria-current="@(IsActive("WorkSpace", "Index") ? "page" : null)"
-               title="All Workspaces">
-                <i class="bi bi-briefcase" aria-hidden="true"></i>
-                <span>All Workspaces</span>
-            </a>
+            <form asp-controller="WorkSpace" asp-action="MyWorkspace" method="post" asp-antiforgery="true">
+                <button type="submit" class="tf-nav-link @(IsActive("WorkSpace") ? "active" : "")"
+                        aria-current="@(IsActive("WorkSpace") ? "page" : null)" title="My Workspace">
+                    <i class="bi bi-briefcase" aria-hidden="true"></i>
+                    <span>My Workspace</span>
+                </button>
+            </form>
 
             <a asp-controller="Project"
                asp-action="Index"

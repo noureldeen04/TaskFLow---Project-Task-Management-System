@@ -165,6 +165,102 @@ public sealed class ProjectAuthorizationTests
     }
 
     [Fact]
+    public async Task RegularUserCannotListOrOpenArchivedProjectsEvenAsTheProjectCreator()
+    {
+        await using var fixture = await CollaborationFixture.CreateAsync();
+        await fixture.AssignRoleAsync(2, SystemRoles.User);
+        await using var scope = fixture.App.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
+        var archived = (await db.Projects.FindAsync(10))!;
+        archived.IsArchived = true;
+        archived.CreatedByUserId = 2;
+        db.Projects.Add(new Project { Name = "Active workspace project", WorkspaceId = 10, CreatedByUserId = 2 });
+        await SaveAccessAsync(db, 10, ProjectAccessLevel.WorkspaceMembers, ProjectAccessLevel.WorkspaceMembers);
+
+        using var listing = await fixture.SendAsync("/Project");
+        listing.EnsureSuccessStatusCode();
+        var html = await listing.Content.ReadAsStringAsync();
+        Assert.Contains("Active workspace project", html);
+        Assert.DoesNotContain("First project", html);
+        Assert.DoesNotContain("archived=true", html);
+
+        using var workspace = await fixture.SendAsync(WorkspaceForm);
+        var workspaceHtml = await workspace.Content.ReadAsStringAsync();
+        Assert.Contains("Active workspace project", workspaceHtml);
+        Assert.DoesNotContain("First project", workspaceHtml);
+
+        using var archive = await fixture.SendAsync("/Project?workspaceId=10&archived=true");
+        Assert.Equal(HttpStatusCode.Forbidden, archive.StatusCode);
+        foreach (var path in new[] { "/Project/Details/10", "/Project/Details?id=10", "/Project/Settings/10" })
+        {
+            using var denied = await fixture.SendAsync(path);
+            Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+        }
+        using var restore = await fixture.PostAsync("/Project/Restore/10", new(), formPage: WorkspaceForm);
+        Assert.Equal(HttpStatusCode.NotFound, restore.StatusCode);
+        Assert.True(await db.Projects.Where(project => project.Id == 10).Select(project => project.IsArchived).SingleAsync());
+    }
+
+    [Theory]
+    [InlineData(1, 10, false)]
+    [InlineData(3, 20, true)]
+    public async Task WorkspaceOwnerAndGlobalAdminCanOpenArchiveAndRestoreProjects(int actor, int workspaceId, bool isAdmin)
+    {
+        await using var fixture = await CollaborationFixture.CreateAsync();
+        if (isAdmin) await fixture.AssignRoleAsync(actor, SystemRoles.Admin);
+        await using var scope = fixture.App.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
+        var projectId = workspaceId; // The fixture has one project per workspace with matching IDs.
+        await SaveAccessAsync(db, projectId, ProjectAccessLevel.ProjectCreatorOnly, ProjectAccessLevel.ProjectCreatorOnly);
+        var name = await db.Projects.Where(project => project.Id == projectId).Select(project => project.Name).SingleAsync();
+
+        using var active = await fixture.SendAsync($"/Project?workspaceId={workspaceId}", actor);
+        active.EnsureSuccessStatusCode();
+        Assert.Contains("archived=true", await active.Content.ReadAsStringAsync());
+        using var archived = await fixture.PostAsync($"/Project/Archive/{projectId}", new(), actor, WorkspaceForm);
+        Assert.Equal(HttpStatusCode.Redirect, archived.StatusCode);
+        Assert.True(await db.Projects.Where(project => project.Id == projectId).Select(project => project.IsArchived).SingleAsync());
+
+        using var listed = await fixture.SendAsync($"/Project?workspaceId={workspaceId}&archived=true", actor);
+        listed.EnsureSuccessStatusCode();
+        var archiveHtml = await listed.Content.ReadAsStringAsync();
+        Assert.Contains(name, archiveHtml);
+        Assert.Contains(">Restore</button>", archiveHtml);
+        using var details = await fixture.SendAsync($"/Project/Details/{projectId}", actor);
+        details.EnsureSuccessStatusCode();
+        Assert.Contains("Restore project", await details.Content.ReadAsStringAsync());
+
+        using var restored = await fixture.PostAsync($"/Project/Restore/{projectId}", new(), actor, WorkspaceForm);
+        Assert.Equal(HttpStatusCode.Redirect, restored.StatusCode);
+        Assert.False(await db.Projects.Where(project => project.Id == projectId).Select(project => project.IsArchived).SingleAsync());
+    }
+
+    [Fact]
+    public async Task WorkspaceOwnershipDoesNotOverrideExistingProjectPermissionsInArchive()
+    {
+        await using var fixture = await CollaborationFixture.CreateAsync();
+        await using var scope = fixture.App.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
+        var project = (await db.Projects.FindAsync(10))!;
+        project.CreatedByUserId = 2;
+        project.IsArchived = true;
+        await SaveAccessAsync(db, 10, ProjectAccessLevel.ProjectCreatorOnly, ProjectAccessLevel.ProjectCreatorOnly);
+
+        using var listing = await fixture.SendAsync("/Project?archived=true", userId: 1);
+        listing.EnsureSuccessStatusCode();
+        Assert.DoesNotContain("First project", await listing.Content.ReadAsStringAsync());
+        using var denied = await fixture.SendAsync("/Project/Details/10", userId: 1);
+        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+        await SaveAccessAsync(db, 10, ProjectAccessLevel.WorkspaceMembers, ProjectAccessLevel.ProjectCreatorOnly);
+        using var view = await fixture.SendAsync("/Project/Details/10", userId: 1);
+        view.EnsureSuccessStatusCode();
+        Assert.DoesNotContain("Restore project", await view.Content.ReadAsStringAsync());
+        using var restore = await fixture.PostAsync("/Project/Restore/10", new(), userId: 1, formPage: WorkspaceForm);
+        Assert.Equal(HttpStatusCode.Forbidden, restore.StatusCode);
+    }
+
+    [Fact]
     public async Task LifecycleRequiresManagementAndRetainsArchiveRestoreAndDeleteBehavior()
     {
         await using var fixture = await CollaborationFixture.CreateAsync();

@@ -11,11 +11,14 @@
             <p>Manage your workspaces and teams.</p>
         </div>
 
+        @if (ViewData["CanCreateWorkspace"] is true)
+        {
         <button type="button"
                 class="btn tf-btn-primary"
                 onclick="document.getElementById('createWorkspaceDialog').showModal()">
             + Create New Workspace
         </button>
+        }
     </header>
 
     @if (TempData["WorkspaceError"] is string workspaceError)
@@ -24,11 +27,21 @@
             @workspaceError
         </div>
     }
+    @if (TempData["WorkspaceSuccess"] is string workspaceSuccess)
+    {
+        <div class="workspace-message workspace-message--success" role="status">@workspaceSuccess</div>
+    }
+    @if (TempData["WorkspaceSelectionWarning"] is string selectionWarning)
+    {
+        <div class="alert alert-warning" role="status">@selectionWarning</div>
+    }
     @if (TempData["WorkspaceMemberSuccess"] is string membershipSuccess)
     {
         <div class="workspace-message workspace-message--success" role="status">@membershipSuccess</div>
     }
 
+    @if (ViewData["CanCreateWorkspace"] is true)
+    {
     <dialog id="createWorkspaceDialog"
             class="workspace-form-dialog"
             aria-labelledby="createWorkspaceTitle">
@@ -71,12 +84,13 @@
             </div>
         </form>
     </dialog>
+    }
 
     @if (Model.Count == 0)
     {
         <div class="workspace-empty-state">
             <h2>No Workspaces yet</h2>
-            <p>Create a Workspace to organize its teams, members, and projects.</p>
+            <p>Ask a workspace owner or administrator for an invitation.</p>
         </div>
     }
     else
@@ -84,10 +98,13 @@
         <div class="workspace-list">
             @foreach (var workspace in Model)
             {
+                var canDelete = ViewData["WorkspaceDeletionOwnerId"] is int ownerId && ownerId == workspace.OwnerId;
                 <article class="workspace-card">
                     <div class="workspace-card__header">
                         <h2>@workspace.Name</h2>
 
+                        @if (canDelete)
+                        {
                         <button type="button"
                                 class="btn btn-outline-danger workspace-btn-delete workspace-icon-button"
                                 aria-label="Delete @workspace.Name"
@@ -95,6 +112,7 @@
                                 onclick="document.getElementById('deleteWorkspaceDialog-@workspace.Id').showModal()">
                             <i class="bi bi-trash" aria-hidden="true"></i>
                         </button>
+                        }
                     </div>
 
                     @if (!string.IsNullOrWhiteSpace(workspace.Description))
@@ -111,11 +129,22 @@
                         Created @workspace.CreatedAt.ToString("dd MMM yyyy")
                     </small>
 
+                    @if (ViewData["CanCreateWorkspace"] is true)
+                    {
                     <form asp-action="Select" asp-route-id="@workspace.Id" method="post"
                           asp-antiforgery="true" class="workspace-card__select">
                         <button type="submit" class="btn btn-outline-primary">View Workspace</button>
                     </form>
+                    }
+                    else
+                    {
+                        <div class="workspace-card__select">
+                            <a asp-action="Details" asp-route-id="@workspace.Id" class="btn btn-outline-primary">View Workspace</a>
+                        </div>
+                    }
 
+                    @if (canDelete)
+                    {
                     <dialog id="deleteWorkspaceDialog-@workspace.Id"
                             class="workspace-delete-dialog">
                         <h2>Delete Workspace?</h2>
@@ -149,6 +178,7 @@
                             </form>
                         </div>
                     </dialog>
+                    }
                 </article>
             }
         </div>

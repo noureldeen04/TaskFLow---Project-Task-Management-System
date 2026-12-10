@@ -76,6 +76,10 @@ public sealed class InvitationTests
             Assert.Equal(InvitedEmail, message.Recipient);
             Assert.Contains("https://localhost/WorkSpace/OpenInvitation?token=", message.Html);
         });
+        var details = await Follow(fixture, await Send(fixture, "/WorkSpace/Details/10"));
+        Assert.Contains("<details class=\"workspace-pending-invitations\" open>", details);
+        Assert.Contains("<h3>Invitations <i", details);
+        Assert.Contains("Cancel invitation for " + invitation.Email, details);
         workspace.OwnerId = 1;
         await db.SaveChangesAsync();
         var cancel = await PostForm(fixture, "/WorkSpace/DeleteInvitation", form,
@@ -223,8 +227,8 @@ public sealed class InvitationTests
         Assert.Contains(gained.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith(".AspNetCore.Identity.Application="));
 
         var home = await Follow(fixture, await Send(fixture, "/WorkSpace/Details/20"));
-        await PostForm(fixture, "/WorkSpace/Select", home, new() { ["id"] = "20" });
-        Assert.Equal("20", cookies.GetCookies(Origin)["SelectedWorkspaceId"]?.Value);
+        await PostForm(fixture, "/WorkSpace/MyWorkspace", home, new());
+        Assert.NotNull(cookies.GetCookies(Origin)["SelectedWorkspaceId"]);
         using var left = await PostForm(fixture, "/WorkSpace/LeaveWorkspace", home, new() { ["workspaceId"] = "20" });
         Assert.Equal("/WorkSpace", left.Headers.Location?.OriginalString);
         Assert.Null(cookies.GetCookies(Origin)["SelectedWorkspaceId"]);
@@ -241,6 +245,55 @@ public sealed class InvitationTests
         Assert.Equal(10, member.WorkspaceId);
         Assert.Equal(new[] { SystemRoles.User }, await scope.ServiceProvider.GetRequiredService<UserManager<User>>().GetRolesAsync(member));
         Assert.Equal(HttpStatusCode.NotFound, (await Send(fixture, "/WorkSpace/Details/20")).StatusCode);
+    }
+
+    [Fact]
+    public async Task OwnerCanDemoteInSettingsAndExistingMemberCookieLosesAdminWithoutLosingMembership()
+    {
+        await using var fixture = await CollaborationFixture.CreateAsync(useIdentity: true);
+        const string ownerEmail = "manage-owner@example.invalid";
+        var ownerId = await CreateUser(fixture, ownerEmail);
+        var memberId = await CreateUser(fixture, InvitedEmail);
+        await fixture.AssignRoleAsync(memberId, SystemRoles.User);
+        await using var scope = fixture.App.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
+        var workspace = (await db.WorkSpaces.FindAsync(10))!;
+        workspace.OwnerId = ownerId;
+        var member = (await db.Users.FindAsync(memberId))!;
+        member.WorkspaceId = 10;
+        await db.SaveChangesAsync();
+
+        var ownerCookies = new CookieContainer();
+        await SignIn(fixture, ownerEmail, ownerCookies);
+        await SignIn(fixture, InvitedEmail);
+        var fields = new Dictionary<string, string> { ["workspaceId"] = "10", ["userId"] = memberId.ToString() };
+
+        var settings = await Follow(fixture, await Send(fixture, "/WorkSpace/Settings/10", session: ownerCookies), ownerCookies);
+        Assert.Contains("Promote to Admin", settings);
+        using var promoted = await PostForm(fixture, "/WorkSpace/PromoteMember", settings, fields, ownerCookies);
+        Assert.Equal("/WorkSpace/Settings/10", promoted.Headers.Location?.OriginalString);
+        using var gained = await Send(fixture, "/WorkSpace/Details/20");
+        Assert.Equal(HttpStatusCode.OK, gained.StatusCode);
+        Assert.Contains(gained.Headers.GetValues("Set-Cookie"), value => value.StartsWith(".AspNetCore.Identity.Application="));
+
+        settings = await Follow(fixture, await Send(fixture, "/WorkSpace/Settings/10", session: ownerCookies), ownerCookies);
+        Assert.Contains("Demote to User", settings);
+        using var demoted = await PostForm(fixture, "/WorkSpace/DemoteMember", settings, fields, ownerCookies);
+        Assert.Equal("/WorkSpace/Settings/10", demoted.Headers.Location?.OriginalString);
+        settings = await Follow(fixture, demoted, ownerCookies);
+        Assert.Contains("Global Admin access was revoked.", settings);
+        Assert.DoesNotContain("Demote to User", settings);
+        Assert.Contains("Promote to Admin", settings);
+
+        using var lost = await Send(fixture, "/WorkSpace/Details/20");
+        Assert.Equal(HttpStatusCode.NotFound, lost.StatusCode);
+        Assert.Contains(lost.Headers.GetValues("Set-Cookie"), value => value.StartsWith(".AspNetCore.Identity.Application="));
+        Assert.Equal(HttpStatusCode.OK, (await Send(fixture, "/WorkSpace/Details/10")).StatusCode);
+        await db.Entry(member).ReloadAsync();
+        await db.Entry(workspace).ReloadAsync();
+        Assert.Equal(10, member.WorkspaceId);
+        Assert.Equal(ownerId, workspace.OwnerId);
+        Assert.Equal(new[] { SystemRoles.User }, await scope.ServiceProvider.GetRequiredService<UserManager<User>>().GetRolesAsync(member));
     }
 
     [Theory]
@@ -282,10 +335,10 @@ public sealed class InvitationTests
         return "/WorkSpace/OpenInvitation?token=" + Uri.EscapeDataString(token);
     }
 
-    private async Task SignIn(CollaborationFixture fixture, string email)
+    private async Task SignIn(CollaborationFixture fixture, string email, CookieContainer? session = null)
     {
-        var page = await Follow(fixture, await Send(fixture, "/Account/Login"));
-        var response = await PostForm(fixture, "/Account/Login", page, new() { ["Email"] = email, ["Password"] = Password });
+        var page = await Follow(fixture, await Send(fixture, "/Account/Login", session: session), session);
+        var response = await PostForm(fixture, "/Account/Login", page, new() { ["Email"] = email, ["Password"] = Password }, session);
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
     }
 
@@ -296,29 +349,32 @@ public sealed class InvitationTests
         return WebUtility.HtmlDecode(match.Groups[1].Value);
     }
 
-    private Task<HttpResponseMessage> PostForm(CollaborationFixture fixture, string path, string page, Dictionary<string, string> fields)
+    private Task<HttpResponseMessage> PostForm(CollaborationFixture fixture, string path, string page, Dictionary<string, string> fields,
+        CookieContainer? session = null)
     {
         fields["__RequestVerificationToken"] = Field(page, "__RequestVerificationToken");
-        return Send(fixture, path, fields);
+        return Send(fixture, path, fields, session);
     }
 
-    private async Task<string> Follow(CollaborationFixture fixture, HttpResponseMessage response)
+    private async Task<string> Follow(CollaborationFixture fixture, HttpResponseMessage response, CookieContainer? session = null)
     {
         for (var i = 0; response.StatusCode == HttpStatusCode.Redirect && i < 6; i++)
-            response = await Send(fixture, response.Headers.Location!.OriginalString);
+            response = await Send(fixture, response.Headers.Location!.OriginalString, session: session);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await response.Content.ReadAsStringAsync();
     }
 
-    private async Task<HttpResponseMessage> Send(CollaborationFixture fixture, string path, Dictionary<string, string>? fields = null)
+    private async Task<HttpResponseMessage> Send(CollaborationFixture fixture, string path, Dictionary<string, string>? fields = null,
+        CookieContainer? session = null)
     {
+        session ??= cookies;
         var uri = new Uri(Origin, path);
         using var request = new HttpRequestMessage(fields is null ? HttpMethod.Get : HttpMethod.Post, uri);
-        request.Headers.TryAddWithoutValidation("Cookie", cookies.GetCookieHeader(uri));
+        request.Headers.TryAddWithoutValidation("Cookie", session.GetCookieHeader(uri));
         if (fields is not null) request.Content = new FormUrlEncodedContent(fields);
         var response = await fixture.Client.SendAsync(request);
         if (response.Headers.TryGetValues("Set-Cookie", out var headers))
-            foreach (var header in headers) cookies.SetCookies(uri, header);
+            foreach (var header in headers) session.SetCookies(uri, header);
         return response;
     }
 }

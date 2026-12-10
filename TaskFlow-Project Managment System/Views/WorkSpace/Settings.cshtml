@@ -57,6 +57,15 @@
                                         <button type="submit" class="btn tf-btn-outline">Promote to Admin</button>
                                     </form>
                                 }
+                                else if (member.CanDemote)
+                                {
+                                    <form asp-action="DemoteMember" method="post" asp-antiforgery="true"
+                                          onsubmit="return confirm('Revoke this member’s global Admin privileges? They will remain in this workspace as a User.');">
+                                        <input type="hidden" name="workspaceId" value="@Model.WorkspaceId" />
+                                        <input type="hidden" name="userId" value="@member.Id" />
+                                        <button type="submit" class="btn tf-btn-outline">Demote to User</button>
+                                    </form>
+                                }
                                 @if (member.CanRemove)
                                 {
                                     <form asp-action="RemoveMember" method="post" asp-antiforgery="true"

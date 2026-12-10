@@ -130,7 +130,7 @@ public sealed class WorkspaceMembershipTests
         await fixture.AssignRoleAsync(2, SystemRoles.User);
         using var denied = await fixture.SendAsync("/WorkSpace/Details/20", userId: 2);
         Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await fixture.PostAsync("/WorkSpace/Select",
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.PostAsync("/WorkSpace/Select",
             new() { ["id"] = "20" }, formPage: "/WorkSpace/Details/10")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await fixture.SendAsync("/WorkSpace/Settings/10", userId: 3)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await fixture.SendAsync("/Teams/Create?workspaceId=10", userId: 3)).StatusCode);
@@ -153,7 +153,7 @@ public sealed class WorkspaceMembershipTests
         Assert.Equal(HttpStatusCode.OK, (await fixture.SendAsync("/WorkSpace/Details/20")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await fixture.SendAsync("/WorkSpace/Settings/20")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await fixture.SendAsync("/Teams/Create?workspaceId=20")).StatusCode);
-        Assert.Equal(HttpStatusCode.Redirect, (await fixture.PostAsync("/WorkSpace/Select",
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.PostAsync("/WorkSpace/Select",
             new() { ["id"] = "20" }, formPage: "/WorkSpace/Details/10")).StatusCode);
         await using var scope = fixture.App.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
@@ -161,6 +161,33 @@ public sealed class WorkspaceMembershipTests
         Assert.Equal(10, member!.WorkspaceId);
         Assert.Equal(1, (await db.WorkSpaces.FindAsync(10))!.OwnerId);
         Assert.Equal(new[] { SystemRoles.Admin }, await scope.ServiceProvider.GetRequiredService<UserManager<User>>().GetRolesAsync(member));
+    }
+
+    [Fact]
+    public async Task DemotionRejectsNonOwnersOutsideTargetsSelfAndMissingAntiforgery()
+    {
+        await using var fixture = await CollaborationFixture.CreateAsync();
+        await fixture.AssignRoleAsync(3, SystemRoles.Admin);
+        await fixture.AssignRoleAsync(4, SystemRoles.Admin);
+
+        foreach (var (actor, target, status) in new[]
+        {
+            (2, 3, HttpStatusCode.Forbidden),
+            (3, 3, HttpStatusCode.Forbidden),
+            (3, 2, HttpStatusCode.Forbidden),
+            (1, 1, HttpStatusCode.Forbidden),
+            (1, 4, HttpStatusCode.NotFound)
+        })
+        {
+            using var denied = await fixture.PostAsync("/WorkSpace/DemoteMember", Fields(target), actor, "/WorkSpace/Details/10");
+            Assert.Equal(status, denied.StatusCode);
+        }
+        using var csrf = await fixture.SendAsync("/WorkSpace/DemoteMember", userId: 1, body: new FormUrlEncodedContent(Fields(3)));
+        Assert.Equal(HttpStatusCode.BadRequest, csrf.StatusCode);
+        await using var scope = fixture.App.Services.CreateAsyncScope();
+        var manager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+        Assert.True(await manager.IsInRoleAsync((await manager.FindByIdAsync("3"))!, SystemRoles.Admin));
+        Assert.True(await manager.IsInRoleAsync((await manager.FindByIdAsync("4"))!, SystemRoles.Admin));
     }
 
     [Fact]

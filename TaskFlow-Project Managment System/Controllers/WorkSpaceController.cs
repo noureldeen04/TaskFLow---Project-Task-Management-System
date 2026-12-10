@@ -44,7 +44,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [HttpGet]
         public async Task<IActionResult> Index()
         {
-            if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
+            var userId = await _workspaceAccess.GetCurrentUserIdAsync();
+            if (userId is null) return Challenge();
 
             var workspaces = await (await _workspaceAccess.QueryAccessibleWorkspacesAsync())
                 .AsNoTracking()
@@ -53,9 +54,28 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 .OrderByDescending(workspace => workspace.CreatedAt)
                 .ToListAsync();
 
-            if (workspaces.Count == 0) return RedirectToAction(nameof(Create));
-
+            ViewData["CanCreateWorkspace"] = workspaces.Any(workspace => workspace.OwnerId == userId);
+            if (!await _workspaceAccess.IsCurrentUserAdminAsync())
+                ViewData["WorkspaceDeletionOwnerId"] = userId;
             return View(workspaces);
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> MyWorkspace()
+        {
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
+            if (await _workspaceAccess.GetMyWorkspaceIdAsync() is int id && await _workspaceAccess.TrySelectAsync(id))
+                return RedirectToAction(nameof(Details), new { id });
+
+            return RedirectToAction(nameof(ChooseWorkspace));
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> ChooseWorkspace()
+        {
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
+            ViewData["CanSwitchWorkspace"] = await _workspaceAccess.IsCurrentUserWorkspaceOwnerAsync();
+            return View();
         }
 
         [HttpPost]
@@ -63,6 +83,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Select(int id, [FromForm] bool returnToDashboard = false)
         {
             if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
+            if (!await _workspaceAccess.IsCurrentUserWorkspaceOwnerAsync()) return Forbid();
             if (!ModelState.IsValid || id <= 0) return BadRequest();
             if (!await _workspaceAccess.TrySelectAsync(id)) return NotFound();
             return returnToDashboard
@@ -81,7 +102,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
             var workspace = await _context.WorkSpaces
                 .AsNoTracking()
                 .Include(workspace => workspace.Members)
-                .Include(workspace => workspace.Projects)
+                .Include(workspace => workspace.Projects.Where(project => !project.IsArchived || access.IsOwnerOrAdmin))
                 .Include(workspace => workspace.Teams)
                     .ThenInclude(team => team.TeamMembers)
                         .ThenInclude(teamMember => teamMember.User)
@@ -95,6 +116,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
 
             ViewData["CanManageWorkspace"] = access.IsOwnerOrAdmin;
+            ViewData["CanDeleteWorkspace"] = access.CanDelete;
             ViewData["CanLeaveWorkspace"] = access.IsMember && !access.IsOwner;
             ViewData["ViewerRole"] = access.IsAdmin ? SystemRoles.Admin
                 : await _userManager.IsInRoleAsync(viewer, SystemRoles.User) ? SystemRoles.User : null;
@@ -143,16 +165,26 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 var isMember = user.WorkspaceId == id;
                 var isAdmin = roles[user.Id].Contains(SystemRoles.Admin);
                 var role = isAdmin ? SystemRoles.Admin : roles[user.Id].SingleOrDefault();
+                var canChangeRole = isMember && !isOwner && access.IsOwner;
                 return new WorkspaceMemberViewModel(user.Id, user.FullName, user.Email, role, isOwner,
                     isMember && !isOwner && user.Id != actorId.Value,
-                    isMember && !isOwner && access.IsOwner && !isAdmin);
+                    canChangeRole && !isAdmin) { CanDemote = canChangeRole && isAdmin };
             }).ToList()));
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public async Task<IActionResult> PromoteMember(int workspaceId, int userId, CancellationToken cancellationToken)
+        public Task<IActionResult> PromoteMember(int workspaceId, int userId, CancellationToken cancellationToken) =>
+            ChangeMemberRoleAsync(workspaceId, userId, SystemRoles.Admin, cancellationToken);
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public Task<IActionResult> DemoteMember(int workspaceId, int userId, CancellationToken cancellationToken) =>
+            ChangeMemberRoleAsync(workspaceId, userId, SystemRoles.User, cancellationToken);
+
+        private async Task<IActionResult> ChangeMemberRoleAsync(
+            int workspaceId, int userId, string roleName, CancellationToken cancellationToken)
         {
             if (!ModelState.IsValid || workspaceId <= 0 || userId <= 0) return BadRequest();
+            var promoting = roleName == SystemRoles.Admin;
             try
             {
                 await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
@@ -166,22 +198,29 @@ namespace TaskFlow_Project_Managment_System.Controllers
                     user => user.Id == userId && user.WorkspaceId == workspaceId, cancellationToken);
                 if (member is null) return NotFound();
 
-                var role = await SystemRoles.SetRoleAsync(_userManager, member, SystemRoles.Admin);
+                if (!promoting && !await _userManager.IsInRoleAsync(member, SystemRoles.Admin))
+                    return Conflict();
+
+                var role = await SystemRoles.SetRoleAsync(_userManager, member, roleName);
                 if (role.Succeeded)
                 {
                     await transaction.CommitAsync(cancellationToken);
-                    TempData["WorkspaceMemberSuccess"] = $"{member.FullName} has platform-wide Admin access.";
+                    TempData["WorkspaceMemberSuccess"] = promoting
+                        ? $"{member.FullName} has platform-wide Admin access."
+                        : $"{member.FullName} is now a User. Global Admin access was revoked.";
                     return RedirectToAction(nameof(Settings), new { id = workspaceId });
                 }
-                _logger.LogWarning("Promotion of user {UserId} failed: {Codes}.", userId,
+                _logger.LogWarning("Workspace role update to {Role} for user {UserId} failed: {Codes}.", roleName, userId,
                     string.Join(", ", role.Errors.Select(error => error.Code)));
             }
             catch (Exception exception) when (exception is DbUpdateException or DbException or InvalidOperationException)
             {
-                _logger.LogError(exception, "Unable to promote user {UserId} in workspace {WorkspaceId}.", userId, workspaceId);
+                _logger.LogError(exception, "Unable to assign {Role} to user {UserId} in workspace {WorkspaceId}.", roleName, userId, workspaceId);
             }
 
-            TempData["WorkspaceMemberError"] = "The member could not be promoted. Please try again.";
+            TempData["WorkspaceMemberError"] = promoting
+                ? "The member could not be promoted. Please try again."
+                : "The member could not be demoted. Please try again.";
             return RedirectToAction(nameof(Settings), new { id = workspaceId });
         }
 
@@ -462,8 +501,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Create()
         {
             if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
-            var accessibleWorkspaces = await _workspaceAccess.QueryAccessibleWorkspacesAsync();
-            ViewData["HasAccessibleWorkspaces"] = await accessibleWorkspaces.AnyAsync();
+            if (!await _workspaceAccess.IsCurrentUserWorkspaceOwnerAsync()) return Forbid();
+            ViewData["HasAccessibleWorkspaces"] = true;
             return View(new CreateWorkspaceViewModel());
         }
 
@@ -471,47 +510,89 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(CreateWorkspaceViewModel model)
         {
-            if (!ModelState.IsValid)
+            WorkSpace workspace;
+            try
             {
-                TempData["WorkspaceError"] =
-                    "Please enter a valid Workspace name and description.";
+                await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+                var user = await _workspaceAccess.GetCurrentUserAsync();
+                if (user is null) return Challenge();
+                if (!await _workspaceAccess.IsCurrentUserWorkspaceOwnerAsync()) return Forbid();
+                if (!ModelState.IsValid)
+                {
+                    TempData["WorkspaceError"] = "Please enter a valid Workspace name and description.";
+                    return RedirectToAction(nameof(Index));
+                }
 
+                workspace = new WorkSpace
+                {
+                    Name = model.Name.Trim(),
+                    Description = string.IsNullOrWhiteSpace(model.Description) ? null : model.Description.Trim(),
+                    OwnerId = user.Id
+                };
+                _context.WorkSpaces.Add(workspace);
+                await _context.SaveChangesAsync();
+                user.WorkspaceId ??= workspace.Id;
+                _context.ActivityLogs.Add(CreateWorkspaceActivity(workspace.Id, workspace.Id, user.Id,
+                    ActivityActionType.Created, $"Workspace '{workspace.Name}' was created."));
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+            catch (Exception exception) when (exception is DbUpdateException or DbException)
+            {
+                _logger.LogError(exception, "Unable to save the new workspace.");
+                TempData["WorkspaceError"] = "Workspace creation could not be confirmed. Check your workspaces before trying again.";
                 return RedirectToAction(nameof(Index));
             }
 
-            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-            var user = await _workspaceAccess.GetCurrentUserAsync();
-            if (user is null) return Challenge();
-
-            var workspace = new WorkSpace
+            TempData["WorkspaceSuccess"] = $"Workspace '{workspace.Name}' was created.";
+            try
             {
-                Name = model.Name.Trim(),
-                Description = string.IsNullOrWhiteSpace(model.Description)
-                    ? null
-                    : model.Description.Trim(),
-                OwnerId = user.Id
-            };
-
-            _context.WorkSpaces.Add(workspace);
-            await _context.SaveChangesAsync();
-
-            if (!user.WorkspaceId.HasValue)
+                if (await _workspaceAccess.TrySelectAsync(workspace.Id))
+                    return RedirectToAction(nameof(Details), new { id = workspace.Id });
+            }
+            catch (Exception exception) when (exception is DbException or InvalidOperationException or IOException)
             {
-                user.WorkspaceId = workspace.Id;
+                _logger.LogWarning(exception, "Workspace {WorkspaceId} was created but could not be selected.", workspace.Id);
             }
 
-            _context.ActivityLogs.Add(CreateWorkspaceActivity(
-                workspaceId: workspace.Id,
-                entityId: workspace.Id,
-                userId: user.Id,
-                actionType: ActivityActionType.Created,
-                description: $"Workspace '{workspace.Name}' was created."));
+            TempData["WorkspaceSelectionWarning"] = "Select the new workspace from your workspace list.";
+            return RedirectToAction(nameof(Index));
+        }
 
-            await _context.SaveChangesAsync();
-            await transaction.CommitAsync();
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> Rename(RenameWorkspaceViewModel model, CancellationToken cancellationToken)
+        {
+            if (model.Id <= 0) return BadRequest();
+            try
+            {
+                await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+                var actorId = await _workspaceAccess.GetCurrentUserIdAsync();
+                if (actorId is null) return Challenge();
 
-            if (!await _workspaceAccess.TrySelectAsync(workspace.Id)) return NotFound();
-            return RedirectToAction(nameof(Details), new { id = workspace.Id });
+                var access = await _workspaceAccess.GetAccessAsync(model.Id);
+                if (access is null) return NotFound();
+                if (!access.CanRename) return Forbid();
+                if (!ModelState.IsValid)
+                {
+                    TempData["WorkspaceError"] = "Enter a workspace name of 1 to 100 characters.";
+                    return RedirectToAction(nameof(Details), new { id = model.Id });
+                }
+
+                var workspace = await _context.WorkSpaces.SingleAsync(item => item.Id == model.Id, cancellationToken);
+                workspace.Name = model.Name.Trim();
+                _context.ActivityLogs.Add(CreateWorkspaceActivity(workspace.Id, workspace.Id, actorId.Value,
+                    ActivityActionType.Updated, $"Workspace renamed to '{workspace.Name}'."));
+                await _context.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                TempData["WorkspaceSuccess"] = "Workspace renamed.";
+            }
+            catch (Exception exception) when (exception is DbUpdateException or DbException)
+            {
+                _logger.LogError(exception, "Unable to rename workspace {WorkspaceId}.", model.Id);
+                TempData["WorkspaceError"] = "The workspace could not be renamed. Please try again.";
+            }
+            return RedirectToAction(nameof(Details), new { id = model.Id });
         }
 
         [HttpGet]
@@ -577,14 +658,19 @@ namespace TaskFlow_Project_Managment_System.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteConfirmed(int id)
         {
+            if (!ModelState.IsValid || id <= 0) return BadRequest();
             try
             {
                 await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
                 var user = await _workspaceAccess.GetCurrentUserAsync();
                 if (user is null) return Challenge();
-                var workspace = await (await _workspaceAccess.QueryManageableWorkspacesAsync())
+                var access = await _workspaceAccess.GetAccessAsync(id);
+                if (access is null) return NotFound();
+                if (!access.CanDelete) return Forbid();
+
+                var workspace = await _context.WorkSpaces
                     .Include(workspace => workspace.Members)
-                    .FirstOrDefaultAsync(workspace => workspace.Id == id);
+                    .FirstOrDefaultAsync(workspace => workspace.Id == id && workspace.OwnerId == user.Id);
 
                 if (workspace is null) return NotFound();
 

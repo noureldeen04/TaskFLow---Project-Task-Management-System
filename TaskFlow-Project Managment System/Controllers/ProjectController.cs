@@ -30,6 +30,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
             try
             {
                 if (await CheckWorkspaceAsync(requestedWorkspaceId: workspaceId) is { } denial) return denial;
+                if (archived && ViewData["CanManageProjects"] is not true) return Forbid();
                 return View(await _projects.GetProjectsAsync(archived, (int)ViewData["WorkspaceId"]!));
             }
             catch (Exception exception)

@@ -12,6 +12,7 @@
     var latestActivities = orderedActivities.Take(2).ToList();
     var olderActivities = orderedActivities.Skip(2).ToList();
     var canManage = ViewData["CanManageWorkspace"] is true;
+    var canDelete = ViewData["CanDeleteWorkspace"] is true;
 }
 
 <section class="workspace-page">
@@ -46,7 +47,9 @@
                     onclick="document.getElementById('editWorkspaceDialog').showModal()">
                 Edit Workspace
             </button>
-
+            }
+            @if (canDelete)
+            {
             <button type="button"
                     class="btn tf-btn-outline workspace-btn-delete"
                     onclick="document.getElementById('deleteWorkspaceDialog').showModal()">
@@ -110,7 +113,10 @@
                 </div>
             </form>
         </dialog>
+        }
 
+        @if (canDelete)
+        {
         <dialog id="deleteWorkspaceDialog"
                 class="workspace-delete-dialog"
                 aria-labelledby="deleteWorkspaceTitle">
@@ -146,6 +152,15 @@
         </dialog>
         }
     </header>
+
+    @if (TempData["WorkspaceSuccess"] is string workspaceSuccess)
+    {
+        <div class="workspace-message workspace-message--success" role="status">@workspaceSuccess</div>
+    }
+    @if (TempData["WorkspaceError"] is string workspaceError)
+    {
+        <div class="workspace-message workspace-message--error" role="alert">@workspaceError</div>
+    }
 
     @if (TempData["WorkspaceMemberError"] is string membershipError)
     {
@@ -486,35 +501,39 @@
 
                 @if (Model.Invitations.Count > 0)
                 {
-                    <div class="workspace-pending-invitations">
-                        <h3>Invitations</h3>
-                        @foreach (var invitation in Model.Invitations)
-                        {
-                            var status = WorkspaceInvitationService.DisplayStatus(invitation);
-                            <article class="tf-card p-3 workspace-invitation-item">
-                                <div>
-                                    <strong>@invitation.Email</strong>
-                                    <span class="tf-badge @(status == WorkspaceInvitationService.Pending ? "tf-badge-warning" : "tf-badge-primary")">
-                                        @status
-                                    </span>
-                                </div>
-                                @if (status == WorkspaceInvitationService.Pending)
-                                {
-                                    <form asp-controller="WorkSpace" asp-action="DeleteInvitation" method="post"
-                                          asp-antiforgery="true">
-                                        <input type="hidden" name="workspaceId" value="@Model.Id" />
-                                        <input type="hidden" name="id" value="@invitation.Id" />
-                                        <button type="submit"
-                                                class="btn tf-btn-outline workspace-btn-delete workspace-icon-button"
-                                                aria-label="Cancel invitation for @invitation.Email"
-                                                title="Cancel invitation">
-                                            <i class="bi bi-trash" aria-hidden="true"></i>
-                                        </button>
-                                    </form>
-                                }
-                            </article>
-                        }
-                    </div>
+                    <details class="workspace-pending-invitations" open>
+                        <summary class="workspace-invitations-toggle">
+                            <h3>Invitations <i class="bi bi-chevron-right" aria-hidden="true"></i></h3>
+                        </summary>
+                        <div class="workspace-invitation-rows">
+                            @foreach (var invitation in Model.Invitations)
+                            {
+                                var status = WorkspaceInvitationService.DisplayStatus(invitation);
+                                <article class="tf-card p-3 workspace-invitation-item">
+                                    <div>
+                                        <strong>@invitation.Email</strong>
+                                        <span class="tf-badge @(status == WorkspaceInvitationService.Pending ? "tf-badge-warning" : "tf-badge-primary")">
+                                            @status
+                                        </span>
+                                    </div>
+                                    @if (status == WorkspaceInvitationService.Pending)
+                                    {
+                                        <form asp-controller="WorkSpace" asp-action="DeleteInvitation" method="post"
+                                              asp-antiforgery="true">
+                                            <input type="hidden" name="workspaceId" value="@Model.Id" />
+                                            <input type="hidden" name="id" value="@invitation.Id" />
+                                            <button type="submit"
+                                                    class="btn tf-btn-outline workspace-btn-delete workspace-icon-button"
+                                                    aria-label="Cancel invitation for @invitation.Email"
+                                                    title="Cancel invitation">
+                                                <i class="bi bi-trash" aria-hidden="true"></i>
+                                            </button>
+                                        </form>
+                                    }
+                                </article>
+                            }
+                        </div>
+                    </details>
                 }
             </section>
         }

@@ -80,7 +80,7 @@ namespace TaskFlow_Project_Managment_System.Services
                 return _context.Projects.Where(project => false);
 
             return QueryWorkspaceProjects(access.WorkspaceId, userId.Value, access.IsAdmin, requireEdit || requireManagement)
-                .Where(project => project.Id == id);
+                .Where(project => project.Id == id && (!project.IsArchived || access.IsOwnerOrAdmin));
         }
 
         // The Gantt picker keeps its existing selected-workspace and visibility rules.
@@ -94,7 +94,7 @@ namespace TaskFlow_Project_Managment_System.Services
         {
             var access = await GetWorkspaceAccessAsync(workspaceId);
             var userId = await _workspaceAccess.GetCurrentUserIdAsync();
-            if (access is null || userId is null) return [];
+            if (access is null || userId is null || (archived && !access.IsOwnerOrAdmin)) return [];
 
             var isAdmin = allowAdminOverride && access.IsAdmin;
             var editable = QueryWorkspaceProjects(access.WorkspaceId, userId.Value, isAdmin, requireEdit: true);

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -28,7 +29,7 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
     public string StorageRoot { get; } = storageRoot;
 
     public static async Task<CollaborationFixture> CreateAsync(IInterceptor? interceptor = null, bool useKestrel = false,
-        bool useIdentity = false)
+        bool useIdentity = false, string? sqlConnection = null, Action<IServiceCollection>? configureServices = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), $"taskflow-fixture-{Guid.NewGuid():N}");
         var builder = WebApplication.CreateBuilder();
@@ -40,8 +41,11 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddDbContext<WorkFlowContext>(options =>
         {
-            options.UseInMemoryDatabase(directory)
-                .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning));
+            if (sqlConnection is null)
+                options.UseInMemoryDatabase(directory)
+                    .ConfigureWarnings(warnings => warnings.Ignore(InMemoryEventId.TransactionIgnoredWarning));
+            else
+                options.UseSqlServer(sqlConnection);
             if (interceptor is not null) options.AddInterceptors(interceptor);
         });
         if (useIdentity)
@@ -73,14 +77,16 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
         builder.Services.AddScoped<TaskDiscussion>();
         builder.Services.AddSingleton<DiscussionContent>();
         builder.Services.AddSingleton<AttachmentStorage>();
+        configureServices?.Invoke(builder.Services);
 
         var app = builder.Build();
         app.UseRouting();
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
-        await using (var scope = app.Services.CreateAsyncScope())
+        if (sqlConnection is null)
         {
+            await using var scope = app.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
             db.Users.AddRange(new User { Id = 1, FullName = "Workspace Owner", Email = "owner@example.invalid" },
                 new User { Id = 2, FullName = "Task Member", Email = "member@example.invalid", WorkspaceId = 10 },
@@ -108,8 +114,8 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
                 user.NormalizedEmail = user.NormalizedUserName;
             }
             await db.SaveChangesAsync();
+            await SystemRoles.InitializeAsync(app.Services.GetRequiredService<IServiceScopeFactory>());
         }
-        await SystemRoles.InitializeAsync(app.Services.GetRequiredService<IServiceScopeFactory>());
         await app.StartAsync();
         var client = useKestrel
             ? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false })
@@ -131,11 +137,35 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
         SendAsync(path, userId, body, cookie: null);
 
     public async Task<HttpResponseMessage> PostAsync(string path, Dictionary<string, string> fields, int userId = 2,
-        string formPage = "/Task/Details/1")
+        string formPage = "/Task/Details/1", int? selectedWorkspaceId = null)
     {
         var (token, cookie) = await AntiforgeryAsync(userId, formPage);
         fields["__RequestVerificationToken"] = token;
+        if (selectedWorkspaceId is int workspaceId)
+            cookie += $"; {await IssueWorkspaceCookieAsync(workspaceId, userId)}";
         return await SendAsync(path, userId, new FormUrlEncodedContent(fields), cookie);
+    }
+
+    public async Task<string> IssueWorkspaceCookieAsync(int workspaceId, int userId)
+    {
+        await using var scope = App.Services.CreateAsyncScope();
+        var accessor = scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>();
+        var original = accessor.HttpContext;
+        var context = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId.ToString())], "Fixture"))
+        };
+        accessor.HttpContext = context;
+        try
+        {
+            var workspaceAccess = scope.ServiceProvider.GetRequiredService<WorkspaceAccessService>();
+            Assert.True(await workspaceAccess.TrySelectAsync(workspaceId));
+            return Assert.Single(context.Response.Headers.SetCookie)!.Split(';')[0];
+        }
+        finally
+        {
+            accessor.HttpContext = original;
+        }
     }
 
     public async Task<HttpResponseMessage> UploadAsync(MultipartFormDataContent body, int userId = 2)
@@ -156,7 +186,7 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
         return (token, cookie);
     }
 
-    private async Task<HttpResponseMessage> SendAsync(string path, int? userId, HttpContent? body, string? cookie)
+    public async Task<HttpResponseMessage> SendAsync(string path, int? userId, HttpContent? body, string? cookie)
     {
         using var request = new HttpRequestMessage(body is null ? HttpMethod.Get : HttpMethod.Post, path) { Content = body };
         if (userId.HasValue) request.Headers.Add("X-Fixture-User", userId.Value.ToString());

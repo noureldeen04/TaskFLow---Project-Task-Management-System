@@ -4,4 +4,7 @@ public sealed record WorkspaceSettingsViewModel(
     int WorkspaceId, string WorkspaceName, IReadOnlyList<WorkspaceMemberViewModel> Members);
 
 public sealed record WorkspaceMemberViewModel(
-    int Id, string Name, string? Email, string? Role, bool IsOwner, bool CanRemove, bool CanPromote);
+    int Id, string Name, string? Email, string? Role, bool IsOwner, bool CanRemove, bool CanPromote)
+{
+    public bool CanDemote { get; init; }
+}

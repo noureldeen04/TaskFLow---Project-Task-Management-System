@@ -25,7 +25,10 @@
 
     <nav class="project-page-header-actions mb-3" aria-label="Project status">
         <a asp-action="Index" asp-route-workspaceId="@ViewData["WorkspaceId"]" asp-route-archived="false" class="btn @(ViewData["Archived"] is true ? "tf-btn-outline" : "tf-btn-primary")">Active</a>
-        <a asp-action="Index" asp-route-workspaceId="@ViewData["WorkspaceId"]" asp-route-archived="true" class="btn @(ViewData["Archived"] is true ? "tf-btn-primary" : "tf-btn-outline")">Archived</a>
+        @if (canManageProjects)
+        {
+            <a asp-action="Index" asp-route-workspaceId="@ViewData["WorkspaceId"]" asp-route-archived="true" class="btn @(ViewData["Archived"] is true ? "tf-btn-primary" : "tf-btn-outline")">Archived</a>
+        }
     </nav>
 
     @if (TempData["ProjectSuccess"] is string success) { <div class="alert alert-success" role="status">@success</div> }
