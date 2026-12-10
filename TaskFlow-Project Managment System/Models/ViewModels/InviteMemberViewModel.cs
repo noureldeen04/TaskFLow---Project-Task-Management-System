@@ -15,7 +15,9 @@ namespace TaskFlow_Project_Managment_System.Models.ViewModels
     public sealed record WorkspaceInvitationPageViewModel(
         string? WorkspaceName = null,
         string? Proof = null,
-        bool AllowSignIn = false,
+        string? InvitedEmail = null,
+        string? InviterName = null,
+        DateTimeOffset? ExpiresAt = null,
         bool RequiresInvitedAccount = false,
         string? Error = null);
 }

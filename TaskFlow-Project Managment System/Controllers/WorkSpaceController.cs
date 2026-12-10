@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
@@ -24,7 +25,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         private readonly IWebHostEnvironment _environment;
         private readonly AttachmentStorage _attachmentStorage;
         private readonly ILogger<WorkSpaceController> _logger;
-        private const string UnavailableInvitation = "This invitation is invalid, has expired, or is no longer available.";
+        private const string UnavailableInvitation = "This invitation is invalid, has expired, or is no longer available. Ask a workspace administrator for a new link.";
 
         public WorkSpaceController(WorkFlowContext context, WorkspaceAccessService workspaceAccess,
             WorkspaceInvitationService invitations, IWebHostEnvironment environment, AttachmentStorage attachmentStorage,
@@ -101,6 +102,92 @@ namespace TaskFlow_Project_Managment_System.Controllers
             return View(workspace);
         }
 
+        [HttpGet]
+        public async Task<IActionResult> Settings(int id, CancellationToken cancellationToken)
+        {
+            var actorId = await _workspaceAccess.GetCurrentUserIdAsync();
+            if (actorId is null) return Challenge();
+
+            var access = await _workspaceAccess.GetAccessAsync(id);
+            if (access is null) return NotFound();
+            if (!access.IsOwnerOrAdmin) return Forbid();
+
+            var workspace = await _context.WorkSpaces.AsNoTracking()
+                .Where(item => item.Id == id)
+                .Select(item => new { item.Name, item.OwnerId })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (workspace is null) return NotFound();
+
+            var members = await _context.Users.AsNoTracking()
+                .Where(user => user.WorkspaceId == id || user.Id == workspace.OwnerId)
+                .OrderByDescending(user => user.Id == workspace.OwnerId)
+                .ThenBy(user => user.FullName)
+                .ThenBy(user => user.Id)
+                .Select(user => new { user.Id, user.FullName, user.Email, user.WorkspaceRole })
+                .ToListAsync(cancellationToken);
+
+            return View(new WorkspaceSettingsViewModel(id, workspace.Name, members.Select(user =>
+                new WorkspaceMemberViewModel(user.Id, user.FullName, user.Email,
+                    user.Id == workspace.OwnerId ? "Owner" : user.WorkspaceRole.ToString(),
+                    CanRemoveMember(access, actorId.Value, workspace.OwnerId, user.Id, user.WorkspaceRole))).ToList()));
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> RemoveMember(int workspaceId, int userId, CancellationToken cancellationToken)
+        {
+            if (!ModelState.IsValid || workspaceId <= 0 || userId <= 0) return BadRequest();
+
+            try
+            {
+                await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+                var actorId = await _workspaceAccess.GetCurrentUserIdAsync();
+                if (actorId is null) return Challenge();
+
+                var access = await _workspaceAccess.GetAccessAsync(workspaceId);
+                if (access is null) return NotFound();
+                if (!access.IsOwnerOrAdmin) return Forbid();
+
+                var ownerId = await _context.WorkSpaces.AsNoTracking()
+                    .Where(workspace => workspace.Id == workspaceId)
+                    .Select(workspace => workspace.OwnerId)
+                    .SingleAsync(cancellationToken);
+                if (userId == ownerId || userId == actorId) return Forbid();
+
+                var member = await _context.Users.SingleOrDefaultAsync(
+                    user => user.Id == userId && user.WorkspaceId == workspaceId, cancellationToken);
+                if (member is null) return NotFound();
+                if (!CanRemoveMember(access, actorId.Value, ownerId, userId, member.WorkspaceRole)) return Forbid();
+
+                var teams = await _context.TeamMembers
+                    .Where(link => link.UserId == userId && link.Team.WorkspaceId == workspaceId)
+                    .ToListAsync(cancellationToken);
+                var assignments = await _context.TaskAssignees
+                    .Where(link => link.UserId == userId && link.Task.projects.WorkspaceId == workspaceId)
+                    .ToListAsync(cancellationToken);
+
+                _context.TeamMembers.RemoveRange(teams);
+                _context.TaskAssignees.RemoveRange(assignments);
+                member.WorkspaceId = null;
+                member.WorkspaceRole = WorkspaceRole.Member;
+                _context.ActivityLogs.Add(CreateWorkspaceActivity(workspaceId, workspaceId, actorId.Value,
+                    ActivityActionType.Removed, $"{member.FullName} was removed from the workspace."));
+
+                await _context.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                TempData["WorkspaceMemberSuccess"] = $"{member.FullName} was removed from the workspace.";
+            }
+            catch (Exception exception) when (exception is DbUpdateException or DbException)
+            {
+                _logger.LogError(exception, "Unable to remove user {UserId} from workspace {WorkspaceId}.", userId, workspaceId);
+                TempData["WorkspaceMemberError"] = "The member could not be removed. Please try again.";
+            }
+
+            return RedirectToAction(nameof(Settings), new { id = workspaceId });
+        }
+
+        private static bool CanRemoveMember(WorkspaceAccess access, int actorId, int ownerId, int userId, WorkspaceRole role) =>
+            userId != actorId && userId != ownerId && (access.IsOwner || (access.IsOwnerOrAdmin && role == WorkspaceRole.Member));
+
         [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> InviteMember(InviteMemberViewModel model, CancellationToken cancellationToken)
         {
@@ -129,12 +216,21 @@ namespace TaskFlow_Project_Managment_System.Controllers
             else
             {
                 var origin = _invitations.GetPublicOrigin();
-                if (origin is not null && await _invitations.SendAsync(invitation,
+                if (origin is null)
+                {
+                    _logger.LogWarning("Workspace invitation email was skipped because Application:PublicBaseUrl is missing or invalid.");
+                    TempData["InvitationError"] = "The invitation is pending. Ask the TaskFlow administrator to configure the invitation link address, then submit the same email to retry.";
+                }
+                else if (await _invitations.SendAsync(invitation,
                     token => Url.ActionLink(nameof(OpenInvitation), "WorkSpace", new { token }, origin.Scheme, origin.Authority),
                     cancellationToken))
+                {
                     TempData["InvitationSuccess"] = "Invitation email submitted for delivery.";
+                }
                 else
+                {
                     TempData["InvitationError"] = "The invitation is pending, but email delivery could not be confirmed. Check the invitation email settings and submit the same address to retry.";
+                }
             }
 
             return RedirectToAction(nameof(Details), new { id = model.WorkspaceId });
@@ -162,7 +258,10 @@ namespace TaskFlow_Project_Managment_System.Controllers
             Response.Headers["Referrer-Policy"] = "no-referrer";
             var invitation = await _invitations.FindPendingAsync(token, cancellationToken);
             if (invitation is null)
+            {
+                ClearInvitation();
                 return View(nameof(Invitation), new WorkspaceInvitationPageViewModel(Error: UnavailableInvitation));
+            }
 
             var options = InvitationCookieOptions();
             options.Expires = WorkspaceInvitationService.ExpiresAt(invitation);
@@ -183,20 +282,42 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
 
             if (User.Identity?.IsAuthenticated != true)
-                return View(new WorkspaceInvitationPageViewModel(AllowSignIn: true));
+                return RedirectToAction(nameof(AccountController.InvitationAccess), "Account");
 
             if (!_invitations.MatchesInvitee(await _workspaceAccess.GetCurrentUserAsync(), invitation))
-                return View(new WorkspaceInvitationPageViewModel(RequiresInvitedAccount: true));
+                return View(new WorkspaceInvitationPageViewModel(RequiresInvitedAccount: true, Proof: InvitationProof(token!)));
 
             return View(new WorkspaceInvitationPageViewModel(
                 WorkspaceName: invitation.WorkSpace.Name,
+                InvitedEmail: invitation.Email,
+                InviterName: invitation.InvitedByUser?.FullName,
+                ExpiresAt: WorkspaceInvitationService.ExpiresAt(invitation),
                 Proof: InvitationProof(token!),
                 Error: TempData["InvitationAcceptanceError"] as string));
         }
 
         [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> SwitchAccount([FromForm] string? proof,
+            [FromServices] SignInManager<User> signInManager, CancellationToken cancellationToken)
+        {
+            var token = Request.Cookies[WorkspaceInvitationService.ContinuationCookie];
+            if (token is null || proof != InvitationProof(token))
+                return RedirectToAction(nameof(Invitation));
+
+            var invitation = await _invitations.FindPendingAsync(token, cancellationToken);
+            if (invitation is null || _invitations.MatchesInvitee(await _workspaceAccess.GetCurrentUserAsync(), invitation))
+                return RedirectToAction(nameof(Invitation));
+
+            await signInManager.SignOutAsync();
+            return RedirectToAction(nameof(AccountController.InvitationAccess), "Account");
+        }
+
+        [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> AcceptInvitation([FromForm] string? proof, CancellationToken cancellationToken)
         {
+            if (Request.Query.ContainsKey("role") ||
+                (Request.HasFormContentType && (await Request.ReadFormAsync(cancellationToken)).ContainsKey("role")))
+                return BadRequest();
             var token = Request.Cookies[WorkspaceInvitationService.ContinuationCookie];
             if (token is null || !string.Equals(proof, InvitationProof(token), StringComparison.Ordinal))
             {
@@ -244,6 +365,13 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
         private void ClearInvitation() =>
             Response.Cookies.Delete(WorkspaceInvitationService.ContinuationCookie, InvitationCookieOptions());
+
+        [AllowAnonymous, HttpPost, ValidateAntiForgeryToken]
+        public IActionResult LeaveInvitation()
+        {
+            ClearInvitation();
+            return RedirectToAction(nameof(AccountController.Login), "Account");
+        }
 
         [HttpGet]
         public async Task<IActionResult> Create()
