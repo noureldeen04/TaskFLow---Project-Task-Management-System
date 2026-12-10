@@ -5,7 +5,6 @@ using TaskFlow_Project_Managment_System.Models.Entities;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 using TaskFlow_Project_Managment_System.Models.Enums;
 using System.Globalization;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using System.Text.Json;
@@ -18,9 +17,11 @@ public sealed class TaskBL(
     IConfiguration configuration,
     WorkspaceAccessService workspaceAccess,
     ActivityLogService activityLog,
+    AttachmentStorage attachmentStorage,
     NotificationService notificationService,
     IAccountEmailSender emailSender,
-    ILogger<TaskBL> logger )
+    ILogger<TaskBL> logger)
+{
 {
     internal IQueryable<Models.Project> ActiveProjects(int? workspaceId) =>
         db.Projects.Where(project => workspaceId.HasValue &&
@@ -432,12 +433,14 @@ public sealed class TaskBL(
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var tasks = includeArchived ? WorkspaceTasks(workspaceId) : ActiveTasks(workspaceId);
         var task = await WithAssignmentsAndLabels(tasks.AsNoTracking(), workspaceId)
-            .Include(t => t.projects).ThenInclude(p => p.CustomFields).Include(t => t.BoardColumn).Include(t => t.CreatedByUser)
+            .Include(t => t.projects).ThenInclude(p => p.CustomFields).Include(t => t.BoardColumn).ThenInclude(c => c.Board)
+            .Include(t => t.CreatedByUser)
             .Include(t => t.subtasks.OrderBy(s => s.Position))
-            .Include(t => t.comments.OrderByDescending(c => c.CreatedAt)).ThenInclude(c => c.User)
+            .Include(t => t.comments).ThenInclude(c => c.User)
+            .Include(t => t.comments).ThenInclude(c => c.Replies).ThenInclude(reply => reply.User)
             .Include(t => t.customFieldValues.Where(v => v.CustomField.ProjectId == v.Task.ProjectId)).ThenInclude(v => v.CustomField)
             .Include(t => t.Attachments).ThenInclude(a => a.UploadedByUser)
-            .FirstOrDefaultAsync(t => t.Id == id);
+            .AsSplitQuery().FirstOrDefaultAsync(t => t.Id == id);
         if (task is null || task.IsArchived) return new(task, [], []);
 
         var projects = await ActiveProjects(workspaceId).AsNoTracking().OrderBy(p => p.Name).ToListAsync();
@@ -893,7 +896,7 @@ public sealed class TaskBL(
         return db.SubTasks.Where(subtask => tasks.Any(task => task.Id == subtask.TaskId));
     }
 
-    public async Task<TaskOperationResult> UploadAttachmentAsync(int taskId, IFormFile? file)
+    public async Task<(bool Found, string? Error)> UploadAttachmentAsync(int taskId, IFormFile? file)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var uploadedByUserId = await workspaceAccess.GetCurrentUserIdAsync();
@@ -988,9 +991,13 @@ public sealed class TaskBL(
             Path.GetFileName(attachment.FileName));
     }
 
-    public async Task<bool> DeleteAttachmentAsync(int taskId, int attachmentId)
+    public async Task<(bool Found, bool Deleted, string? Error)> DeleteAttachmentAsync(int taskId, int attachmentId)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
+        var actor = await workspaceAccess.GetCurrentUserIdAsync();
+        var access = workspaceId is int id ? await workspaceAccess.GetAccessAsync(id) : null;
+        if (actor is null || access is null) return (false, false, null);
+
         var attachments = AttachmentsForTasks(ActiveTasks(workspaceId));
         var attachment = await attachments.FirstOrDefaultAsync(
             a => a.Id == attachmentId && a.TaskId == taskId);

@@ -1,0 +1,127 @@
+@using System.Globalization
+@using TaskState = TaskFlow_Project_Managment_System.Models.Enums.TaskStatus.Taskstatus
+@model GanttViewModel
+@{
+    ViewData["Title"] = "Project timeline";
+    var hasDeadlines = Model.Tasks.Any(task => task.DueDate.HasValue);
+}
+
+@section Styles {
+    @if (hasDeadlines)
+    {
+        <link id="gantt-library-styles" rel="stylesheet" href="https://cdn.jsdelivr.net/npm/frappe-gantt@1.0.3/dist/frappe-gantt.css"
+              integrity="sha384-EV/uW1buMM5Iz5o9dgqYZJ0H3J4adE2WlNbudP0lOAZVofBMgSz9VSEkunphnoUq" crossorigin="anonymous" />
+    }
+    <link rel="stylesheet" href="~/css/gantt.css" asp-append-version="true" />
+}
+
+<div class="project-timeline">
+    <nav aria-label="Breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a asp-controller="Project" asp-action="Index">Projects</a></li>
+            <li class="breadcrumb-item"><a asp-controller="Project" asp-action="Details" asp-route-id="@Model.ProjectId">@Model.ProjectName</a></li>
+            <li class="breadcrumb-item active" aria-current="page">Timeline</li>
+        </ol>
+    </nav>
+    <h1 class="tf-page-heading">Project timeline</h1>
+    <p class="tf-page-subtitle">View task deadlines across this project’s active boards.</p>
+
+    <section class="tf-card mb-3" aria-labelledby="deadline-heading">
+        <div class="tf-card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <h2 class="h6 mb-0" id="deadline-heading">Deadline timeline</h2>
+            @if (hasDeadlines)
+            {
+                <div id="gantt-controls" class="d-flex align-items-center gap-2" hidden>
+                    <label class="text-nowrap" for="gantt-scale">Time scale</label>
+                    <select id="gantt-scale" class="form-select tf-form-control form-select-sm">
+                        <option value="Day">Day</option>
+                        <option value="Week" selected>Week</option>
+                        <option value="Month">Month</option>
+                    </select>
+                </div>
+            }
+        </div>
+        <div class="tf-card-body">
+            @if (hasDeadlines)
+            {
+                <p id="gantt-feedback" class="tf-muted mb-0" role="status">The chart loads separately. All task deadlines are listed below.</p>
+                <noscript>
+                    <p class="tf-muted mb-0">Enable JavaScript for the chart. All task deadlines are listed below.</p>
+                </noscript>
+                <div id="gantt-chart" class="gantt-chart" hidden aria-label="Task deadline chart" role="region"></div>
+            }
+            else
+            {
+                <p class="tf-muted mb-0">@(Model.Tasks.Count == 0 ? "This project has no active tasks." : "Set a due date on a task to see it on the deadline timeline.")</p>
+            }
+        </div>
+    </section>
+
+    @if (Model.Tasks.Count > 0)
+    {
+        <section class="tf-card mb-3" aria-labelledby="timeline-tasks-heading">
+            <div class="tf-card-header"><h2 class="h6 mb-0" id="timeline-tasks-heading">Project tasks</h2></div>
+            <div class="tf-card-body table-responsive">
+                <table class="tf-table table mb-0">
+                    <thead>
+                        <tr>
+                            <th scope="col">Task</th>
+                            <th scope="col">Board</th>
+                            <th scope="col">Column</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Due date</th>
+                        </tr>
+                    </thead>
+                    <tbody id="timeline-tasks">
+                        @foreach (var task in Model.Tasks)
+                        {
+                            var deadlineDay = task.DueDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                            var status = task.Status switch
+                            {
+                                TaskState.ToDo => "To do",
+                                TaskState.InProgress => "In progress",
+                                TaskState.Review => "Review",
+                                TaskState.Done => "Done",
+                                _ => "Unknown"
+                            };
+                            <tr data-task-id="@task.Id" data-deadline="@deadlineDay">
+                                <th scope="row"><a asp-controller="Task" asp-action="Details" asp-route-id="@task.Id">@task.Title</a></th>
+                                <td>@task.Board</td>
+                                <td>@task.Column</td>
+                                <td>@status</td>
+                                <td>
+                                    @if (task.DueDate is DateTime dueDate)
+                                    {
+                                        <time datetime="@dueDate.ToString("yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture)">@dueDate.ToString("MMM d, yyyy h:mm tt", CultureInfo.InvariantCulture)</time>
+                                    }
+                                    else
+                                    {
+                                        <span class="tf-muted">No due date</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+
+    <details class="tf-card">
+        <summary class="tf-card-header">Scheduling availability</summary>
+        <div class="tf-card-body">
+            <p>Planned task bars and drag or resize controls require saved start and finish dates.</p>
+            <p>Dependencies and milestones require project records for task relationships and milestone dates.</p>
+            <p class="mb-0">Critical path analysis requires planned durations and a valid dependency graph.</p>
+        </div>
+    </details>
+</div>
+
+@section Scripts {
+    @if (hasDeadlines)
+    {
+        <script defer src="https://cdn.jsdelivr.net/npm/frappe-gantt@1.0.3/dist/frappe-gantt.umd.js"
+                integrity="sha384-mH4oM/fGVAOhYYiyicDewJ+oVIc2tSHlqYCxvKez19lbTMSbJWYNYMnwsMY9Shrl" crossorigin="anonymous"></script>
+        <script defer src="~/js/gantt.js" asp-append-version="true"></script>
+    }
+}

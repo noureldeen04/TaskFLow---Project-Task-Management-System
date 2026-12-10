@@ -7,7 +7,7 @@ using TaskFlow_Project_Managment_System.Services;
 namespace TaskFlow_Project_Managment_System.Controllers;
 
 [Authorize]
-public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAccess) : Controller
+public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAccess, TaskDiscussion discussion) : Controller
 {
     [NonAction]
     public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
@@ -92,14 +92,24 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
         if (page.Task is null) return NotFound();
         ViewBag.Projects = page.Projects;
         ViewBag.DestinationColumns = page.DestinationColumns;
+        ViewBag.Discussion = await discussion.GetAsync(page.Task);
         return View(page.Task);
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Delete(int id)
+    public async Task<IActionResult> Delete(int id, [FromServices] ILogger<TaskController> logger)
     {
-        if (!await taskBL.DeleteAsync(id)) return NotFound();
-        return RedirectToAction("Index", "Tasks");
+        try
+        {
+            if (!await taskBL.DeleteAsync(id)) return NotFound();
+            return RedirectToAction("Index", "Tasks");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            logger.LogError(exception, "Unable to delete task {TaskId} and prepare attachment cleanup.", id);
+            TempData["AttachmentError"] = "The task could not be deleted. Try again or contact your workspace administrator.";
+            return RedirectToAction(nameof(Details), "Task", new { id }, "attachments");
+        }
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -183,40 +193,92 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [RequestSizeLimit(AttachmentStorage.UploadRequestLimit)]
+    [RequestFormLimits(MultipartBodyLengthLimit = AttachmentStorage.UploadFileLimit)]
     public async Task<IActionResult> UploadAttachment(int taskId, IFormFile? file)
     {
-        try
-        {
-            var result = await taskBL.UploadAttachmentAsync(taskId, file);
-            if (result == TaskOperationResult.NotFound) return NotFound();
-            if (result == TaskOperationResult.Invalid)
-                return BadRequest(file is null ? "Choose a file to upload." : "Check the allowed file types and size limit.");
-        }
-        catch (InvalidOperationException exception) { return BadRequest(exception.Message); }
-        return RedirectToAction(nameof(Details), new { id = taskId });
+        var result = await taskBL.UploadAttachmentAsync(taskId, file);
+        if (!result.Found) return NotFound();
+        if (result.Error is string message) TempData["AttachmentError"] = message;
+        else TempData["AttachmentSuccess"] = "Attachment uploaded.";
+        return RedirectToAction(nameof(Details), "Task", new { id = taskId }, "attachments");
     }
 
     [HttpGet]
     public async Task<IActionResult> DownloadAttachment(int taskId, int attachmentId)
     {
         var download = await taskBL.DownloadAttachmentAsync(taskId, attachmentId);
-        return download.Content is null ? NotFound() : File(download.Content, download.ContentType, download.FileName);
+        if (!download.Found) return NotFound();
+        if (download.Content is null)
+        {
+            TempData["AttachmentError"] = "This attachment's file is unavailable.";
+            return RedirectToAction(nameof(Details), "Task", new { id = taskId }, "attachments");
+        }
+        Response.Headers.XContentTypeOptions = "nosniff";
+        Response.Headers.CacheControl = "no-store";
+        return File(download.Content, download.ContentType, download.FileName);
     }
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> DeleteAttachment(int taskId, int attachmentId)
     {
-        if (!await taskBL.DeleteAttachmentAsync(taskId, attachmentId)) return NotFound();
-        return RedirectToAction(nameof(Details), new { id = taskId });
+        var result = await taskBL.DeleteAttachmentAsync(taskId, attachmentId);
+        if (!result.Found) return NotFound();
+        if (result.Error is string message)
+            TempData[result.Deleted ? "AttachmentWarning" : "AttachmentError"] = message;
+        else TempData["AttachmentSuccess"] = "Attachment removed.";
+        return RedirectToAction(nameof(Details), "Task", new { id = taskId }, "attachments");
+    }
+
+    [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> MentionMembers(int taskId, string? query, CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid) return BadRequest();
+        var members = await discussion.FindMembersAsync(taskId, query, cancellationToken);
+        return members is null ? NotFound() : Json(members);
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> AddComment(int taskId, string content)
+    public Task<IActionResult> AddComment(DiscussionPostModel form, CancellationToken cancellationToken) =>
+        SaveDiscussionAsync(DiscussionAction.AddComment, form, cancellationToken);
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public Task<IActionResult> EditComment(DiscussionPostModel form, CancellationToken cancellationToken) =>
+        SaveDiscussionAsync(DiscussionAction.EditComment, form, cancellationToken);
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public Task<IActionResult> DeleteComment(DiscussionPostModel form, CancellationToken cancellationToken) =>
+        SaveDiscussionAsync(DiscussionAction.DeleteComment, form, cancellationToken);
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public Task<IActionResult> AddReply(DiscussionPostModel form, CancellationToken cancellationToken) =>
+        SaveDiscussionAsync(DiscussionAction.AddReply, form, cancellationToken);
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public Task<IActionResult> EditReply(DiscussionPostModel form, CancellationToken cancellationToken) =>
+        SaveDiscussionAsync(DiscussionAction.EditReply, form, cancellationToken);
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public Task<IActionResult> DeleteReply(DiscussionPostModel form, CancellationToken cancellationToken) =>
+        SaveDiscussionAsync(DiscussionAction.DeleteReply, form, cancellationToken);
+
+    private async Task<IActionResult> SaveDiscussionAsync(DiscussionAction action, DiscussionPostModel form,
+        CancellationToken cancellationToken)
     {
-        var result = await taskBL.AddCommentAsync(taskId, content);
-        if (result == TaskOperationResult.NotFound) return NotFound();
-        if (result == TaskOperationResult.Invalid) return BadRequest();
-        return RedirectToAction(nameof(Details), new { id = taskId });
+        if (!ModelState.IsValid || form.TaskId <= 0) return BadRequest();
+        var url = Url.Action(nameof(Details), new { id = form.TaskId });
+        if (url is null) return NotFound();
+        var result = await discussion.ExecuteAsync(action, form, url, cancellationToken);
+        if (result == DiscussionResult.NotFound) return NotFound();
+        if (result == DiscussionResult.Forbidden) return Forbid();
+
+        if (result == DiscussionResult.InvalidContent)
+            TempData["DiscussionError"] = "Enter a message that fits within 4,000 characters, including formatting.";
+        else
+            TempData["DiscussionSuccess"] = action is DiscussionAction.DeleteComment or DiscussionAction.DeleteReply
+                ? "Message deleted." : "Message saved.";
+
+        return RedirectToAction(nameof(Details), null, new { id = form.TaskId }, "discussion");
     }
 
     private void AddServiceErrors(IEnumerable<string> errors)

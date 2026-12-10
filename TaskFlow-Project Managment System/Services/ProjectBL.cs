@@ -14,17 +14,25 @@ namespace TaskFlow_Project_Managment_System.Services
     {
         private readonly WorkFlowContext _context;
         private readonly WorkspaceAccessService _workspaceAccess;
+        private readonly AttachmentStorage _attachmentStorage;
         private readonly ActivityLogService _activityLog;
         private Task<WorkspaceAccess?>? _selectedAccess;
 
         public ProjectBL(
-            WorkFlowContext context,
-            WorkspaceAccessService workspaceAccess,
-            ActivityLogService activityLog)
+              WorkFlowContext context,
+              WorkspaceAccessService workspaceAccess,
+              ActivityLogService activityLog,
+              AttachmentStorage attachmentStorage)
         {
             _context = context;
             _workspaceAccess = workspaceAccess;
             _activityLog = activityLog;
+            _attachmentStorage = attachmentStorage;
+        }
+            _context = context;
+            _workspaceAccess = workspaceAccess;
+            _activityLog = activityLog;
+            _attachmentStorage = attachmentStorage;
         }
 
         public Task<WorkspaceAccess?> GetSelectedAccessAsync() =>
@@ -323,12 +331,15 @@ namespace TaskFlow_Project_Managment_System.Services
         public async Task<bool> DeleteAsync(int id)
         {
             var projects = await QuerySelectedProjectsAsync(requireManagement: true);
-            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
             var project = await projects.FirstOrDefaultAsync(item => item.Id == id);
             if (project is null) return false;
 
             // Clear no-action/restrict dependents first. All selected rows are owned by this project.
             var taskIds = _context.Tasks.Where(task => task.ProjectId == id).Select(task => task.Id);
+            var storageKeys = await _context.Attachments.Where(attachment => taskIds.Contains(attachment.TaskId))
+                .Select(attachment => attachment.StorageKey).ToListAsync();
+            using var cleanup = _attachmentStorage.Track(storageKeys);
             _context.TaskLabels.RemoveRange(_context.TaskLabels.Where(link => taskIds.Contains(link.TaskId)));
             _context.TaskCustomFieldValues.RemoveRange(_context.TaskCustomFieldValues.Where(value => taskIds.Contains(value.TaskId)));
             await _context.SaveChangesAsync();
@@ -352,6 +363,11 @@ namespace TaskFlow_Project_Managment_System.Services
             _context.Projects.Remove(project);
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
+            if (cleanup is not null)
+            {
+                cleanup.Dispose();
+                await _attachmentStorage.ReconcileAsync(_context, cleanup.MarkerPath);
+            }
             return true;
         }
     }

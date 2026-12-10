@@ -4,6 +4,8 @@ namespace TaskFlow_Project_Managment_System.Models.ViewModels;
 
 public sealed class RegisterViewModel
 {
+    public bool Invited { get; set; }
+
     [Required, EmailAddress, StringLength(250)]
     public string Email { get; set; } = string.Empty;
 
@@ -20,6 +22,8 @@ public sealed class RegisterViewModel
 
 public sealed class LoginViewModel
 {
+    public bool Invited { get; set; }
+
     [Required, EmailAddress]
     public string Email { get; set; } = string.Empty;
 

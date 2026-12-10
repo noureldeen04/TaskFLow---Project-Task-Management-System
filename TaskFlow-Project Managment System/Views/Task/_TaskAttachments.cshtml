@@ -1,0 +1,82 @@
+@using TaskFlow_Project_Managment_System.Models.Entities
+@using TaskFlow_Project_Managment_System.Services
+@using System.Globalization
+@model AllTask
+@inject WorkspaceAccessService WorkspaceAccess
+@inject AttachmentStorage AttachmentStorage
+@{
+    var canUpload = !Model.IsArchived && !Model.projects.IsArchived && !Model.BoardColumn.IsArchived
+        && !Model.BoardColumn.Board.IsArchived;
+    var actorId = canUpload ? await WorkspaceAccess.GetCurrentUserIdAsync() : null;
+    var canManage = canUpload && (await WorkspaceAccess.GetAccessAsync(Model.projects.WorkspaceId))?.IsOwnerOrAdmin == true;
+    var allowedExtensions = AttachmentStorage.AllowedExtensions;
+}
+<section id="attachments" class="tf-card p-4 mb-3" aria-labelledby="attachments-heading">
+    <h2 id="attachments-heading" class="h5">Attachments</h2>
+    @if (TempData["AttachmentError"] is string error)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+    @if (TempData["AttachmentWarning"] is string warning)
+    {
+        <div class="alert alert-warning" role="status">@warning</div>
+    }
+    @if (TempData["AttachmentSuccess"] is string success)
+    {
+        <div class="alert alert-success" role="status">@success</div>
+    }
+    @if (Model.Attachments.Count == 0)
+    {
+        <p class="tf-muted mb-0">No attachments yet.</p>
+    }
+    else
+    {
+        <ul class="list-unstyled mb-0">
+            @foreach (var attachment in Model.Attachments.OrderByDescending(item => item.UploadedAt).ThenByDescending(item => item.Id))
+            {
+                var uploadedAt = DateTime.SpecifyKind(attachment.UploadedAt, DateTimeKind.Utc);
+                var extension = System.IO.Path.GetExtension(attachment.FileName);
+                var fileType = string.IsNullOrEmpty(extension) ? "File" : extension.TrimStart('.').ToUpperInvariant();
+                var size = attachment.FileSize < 1024
+                    ? $"{attachment.FileSize} B"
+                    : attachment.FileSize < 1_048_576
+                        ? $"{attachment.FileSize / 1024d:N1} KB"
+                        : $"{attachment.FileSize / 1_048_576d:N1} MB";
+                <li class="d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom py-2">
+                    <div class="text-break">
+                        <a asp-action="DownloadAttachment" asp-route-taskId="@Model.Id" asp-route-attachmentId="@attachment.Id">@attachment.FileName</a>
+                        <small class="d-block tf-muted">
+                            @fileType · @size ·
+                            <time datetime="@uploadedAt.ToString("O", CultureInfo.InvariantCulture)">@uploadedAt.ToLocalTime().ToString("g")</time>
+                            · @attachment.UploadedByUser.FullName
+                        </small>
+                    </div>
+                    @if (canUpload && (canManage || attachment.UploadedByUserId == actorId))
+                    {
+                        <form asp-action="DeleteAttachment" method="post" onsubmit="return confirm('Delete this attachment?')">
+                            <input type="hidden" name="taskId" value="@Model.Id" />
+                            <input type="hidden" name="attachmentId" value="@attachment.Id" />
+                            <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Delete @attachment.FileName">Delete</button>
+                        </form>
+                    }
+                </li>
+            }
+        </ul>
+    }
+    @if (canUpload && allowedExtensions.Length > 0)
+    {
+        <form asp-action="UploadAttachment" method="post" enctype="multipart/form-data" class="mt-3">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="taskId" value="@Model.Id" />
+            <label for="task-attachment-file" class="form-label">Add a file</label>
+            <div class="d-flex align-items-start flex-wrap gap-2">
+                <input type="file" name="file" id="task-attachment-file" class="form-control tf-form-control"
+                       aria-describedby="attachment-limits" accept="@string.Join(",", allowedExtensions)" required />
+                <button type="submit" class="btn tf-btn-outline">Upload attachment</button>
+            </div>
+            <small id="attachment-limits" class="d-block tf-muted mt-2">
+                @((AttachmentStorage.MaxFileSize / 1_048_576d).ToString("0.##")) MB per file. @string.Join(", ", allowedExtensions).
+            </small>
+        </form>
+    }
+</section>

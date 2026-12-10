@@ -5,21 +5,30 @@
 <section class="auth-card">
     <div class="auth-eyebrow">Welcome back</div>
     <h1>Sign in to TaskFlow</h1>
-    <p class="auth-subtitle mb-4">Enter your account details to continue.</p>
+    <p class="auth-subtitle mb-4">@(Model.Invited ? "Sign in with the invited email to review your workspace invitation." : "Enter your account details to continue.")</p>
     @if (TempData["StatusMessage"] is string statusMessage)
     {
         <p class="alert alert-success" role="status">@statusMessage</p>
     }
     <form asp-action="Login" method="post">
+        <input asp-for="Invited" type="hidden" />
         <div asp-validation-summary="ModelOnly" class="text-danger"></div>
         <input asp-for="ReturnUrl" type="hidden" />
-        <div class="mb-3"><label asp-for="Email" class="form-label"></label><input asp-for="Email" class="form-control" autocomplete="username" /><span asp-validation-for="Email" class="text-danger"></span></div>
+        <div class="mb-3"><label asp-for="Email" class="form-label"></label><input asp-for="Email" class="form-control" autocomplete="username" readonly="@Model.Invited" /><span asp-validation-for="Email" class="text-danger"></span></div>
         <div class="mb-3"><label asp-for="Password" class="form-label"></label><div class="auth-password-field"><input asp-for="Password" class="form-control" autocomplete="current-password" /><button class="auth-password-toggle" type="button" data-password-toggle aria-label="Show password" title="Show password" aria-controls="Password"><i class="bi bi-eye" aria-hidden="true"></i></button></div><span asp-validation-for="Password" class="text-danger"></span></div>
         <div class="form-check mb-3"><input asp-for="RememberMe" class="form-check-input" /><label asp-for="RememberMe" class="form-check-label">Remember me</label></div>
         <button type="submit" class="btn auth-submit w-100">Sign in</button>
     </form>
     <div class="mt-3 text-center"><a asp-action="ForgotPassword">Forgot your password?</a></div>
-    <div class="mt-2 text-center"><a asp-action="ResendVerification">Need to verify your email?</a></div>
-    <div class="auth-footer-line">New to TaskFlow? <a asp-action="Register">Create an account</a></div>
+    @if (!Model.Invited)
+    {
+        <div class="auth-footer-line">New to TaskFlow? <a asp-action="Register">Create an account</a></div>
+    }
+    @if (Model.Invited)
+    {
+        <form asp-controller="WorkSpace" asp-action="LeaveInvitation" method="post" class="auth-footer-line">
+            <button type="submit" class="btn btn-link">Continue without this invitation</button>
+        </form>
+    }
 </section>
 @section Scripts { <partial name="_ValidationScriptsPartial" /> }

@@ -33,6 +33,10 @@
         </div>
 
         <div class="workspace-header-actions">
+            @if (ViewData["CanManageInvitations"] is true)
+            {
+                <a asp-action="Settings" asp-route-id="@Model.Id" class="btn tf-btn-outline">Workspace Settings</a>
+            }
             <button type="button"
                     class="btn tf-btn-outline"
                     onclick="document.getElementById('editWorkspaceDialog').showModal()">

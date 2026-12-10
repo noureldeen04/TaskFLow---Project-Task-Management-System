@@ -9,6 +9,7 @@
       "applicationUrl": "http://localhost:5200",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
+        "Application__PublicBaseUrl": "http://localhost:5200",
         "DataProtection__KeysPath": ".local/DataProtection-Keys"
       }
     }
