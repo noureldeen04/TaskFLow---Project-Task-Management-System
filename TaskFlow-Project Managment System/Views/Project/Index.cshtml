@@ -17,7 +17,7 @@
         </div>
         @if (canManageProjects && ViewData["Archived"] is not true)
         {
-            <a asp-controller="Project" asp-action="Create" class="btn tf-btn-primary">
+            <a asp-controller="Project" asp-action="Create" asp-route-workspaceId="@ViewData["WorkspaceId"]" class="btn tf-btn-primary">
                 <i class="bi bi-plus-lg" aria-hidden="true"></i> Add project
             </a>
         }
@@ -43,7 +43,7 @@
             @if (canManageProjects && ViewData["Archived"] is not true)
             {
                 <p>Create your first project to start organizing work.</p>
-                <a asp-controller="Project" asp-action="Create" class="btn tf-btn-primary">Create a project</a>
+                <a asp-controller="Project" asp-action="Create" asp-route-workspaceId="@ViewData["WorkspaceId"]" class="btn tf-btn-primary">Create a project</a>
             }
         </section>
     }
@@ -59,7 +59,7 @@
                     <span>@(string.IsNullOrWhiteSpace(project.Description) ? "No description" : project.Description)</span>
                 </a>
                 <span class="tf-badge tf-badge-primary">@project.Template</span>
-                @if (canManageProjects && ViewData["Archived"] is true)
+                @if (project.CanManage && ViewData["Archived"] is true)
                 {
                     <form asp-action="Restore" method="post" class="d-inline">
                         <input type="hidden" name="id" value="@project.Id" />

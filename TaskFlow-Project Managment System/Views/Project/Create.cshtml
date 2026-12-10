@@ -14,12 +14,12 @@
             <h1 class="tf-page-heading">Create a project</h1>
             <p class="tf-page-subtitle">Set up a place for your team to plan and track work.</p>
         </div>
-        <a asp-controller="Project" asp-action="Index" class="btn tf-btn-outline">
+        <a asp-controller="Project" asp-action="Index" asp-route-workspaceId="@Model.WorkspaceId" class="btn tf-btn-outline">
             <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to projects
         </a>
     </div>
 
-    <form asp-controller="Project" asp-action="Create" method="post" class="project-form">
+    <form asp-controller="Project" asp-action="Create" asp-route-workspaceId="@Model.WorkspaceId" method="post" class="project-form">
         <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
 
         <section class="tf-card project-form-card" aria-labelledby="project-details-heading">
@@ -99,7 +99,7 @@
         </section>
 
         <div class="project-form-actions">
-            <a asp-controller="Project" asp-action="Index" class="btn tf-btn-outline">Cancel</a>
+            <a asp-controller="Project" asp-action="Index" asp-route-workspaceId="@Model.WorkspaceId" class="btn tf-btn-outline">Cancel</a>
             <button type="submit" class="btn tf-btn-primary">
                 <i class="bi bi-plus-lg" aria-hidden="true"></i> Create project
             </button>
