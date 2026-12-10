@@ -1,3 +1,4 @@
+
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
 using TaskFlow_Project_Managment_System.Models;
@@ -13,12 +14,17 @@ namespace TaskFlow_Project_Managment_System.Services
     {
         private readonly WorkFlowContext _context;
         private readonly WorkspaceAccessService _workspaceAccess;
+        private readonly ActivityLogService _activityLog;
         private Task<WorkspaceAccess?>? _selectedAccess;
 
-        public ProjectBL(WorkFlowContext context, WorkspaceAccessService workspaceAccess)
+        public ProjectBL(
+            WorkFlowContext context,
+            WorkspaceAccessService workspaceAccess,
+            ActivityLogService activityLog)
         {
             _context = context;
             _workspaceAccess = workspaceAccess;
+            _activityLog = activityLog;
         }
 
         public Task<WorkspaceAccess?> GetSelectedAccessAsync() =>
@@ -43,8 +49,12 @@ namespace TaskFlow_Project_Managment_System.Services
                 .OrderByDescending(project => project.CreatedAt)
                 .Select(project => new ProjectListItemViewModel
                 {
-                    Id = project.Id, Name = project.Name, Description = project.Description,
-                    Template = project.Template, CreatedAt = project.CreatedAt, IsArchived = project.IsArchived
+                    Id = project.Id,
+                    Name = project.Name,
+                    Description = project.Description,
+                    Template = project.Template,
+                    CreatedAt = project.CreatedAt,
+                    IsArchived = project.IsArchived
                 }).ToListAsync();
 
         public async Task<string?> GetSelectedWorkspaceNameAsync()
@@ -85,8 +95,22 @@ namespace TaskFlow_Project_Managment_System.Services
                 CreatedByUserId = creatorUserId.Value,
                 PermissionSettings = new ProjectPermissionSettings()
             };
+
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+
             _context.Projects.Add(project);
             await _context.SaveChangesAsync();
+
+            await _activityLog.QueueAsync(
+                project.WorkspaceId,
+                ActivityEntityType.Project,
+                project.Id,
+                ActivityActionType.Created,
+                $"Project '{project.Name}' was created.");
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
             return (project.Id, errors);
         }
 
@@ -94,24 +118,29 @@ namespace TaskFlow_Project_Managment_System.Services
         {
             var projects = await QuerySelectedProjectsAsync();
             var details = from item in projects.AsNoTracking()
-                where item.Id == id
-                let activeTasks = item.ProjectTasks.Where(task =>
-                    !task.IsArchived && !task.BoardColumn.IsArchived && !task.BoardColumn.Board.IsArchived &&
-                    task.BoardColumn.Board.ProjectId == item.Id)
-                select new ProjectDetailsViewModel
-            {
-                Id = item.Id, Name = item.Name, Description = item.Description, Template = item.Template,
-                CreatedAt = item.CreatedAt, WorkspaceName = item.workSpaces.Name, CreatorName = item.Users.FullName,
-                IsArchived = item.IsArchived,
-                BoardCount = item.Boards.Count(board => !board.IsArchived),
-                TaskCount = activeTasks.Count(task =>
-                    (task.BoardColumn.Status == TaskState.ToDo || task.BoardColumn.Status == TaskState.InProgress ||
-                     task.BoardColumn.Status == TaskState.Review || task.BoardColumn.Status == TaskState.Done)),
-                CompletedTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.Done),
-                InProgressTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.InProgress),
-                PendingTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.ToDo),
-                ReviewTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.Review)
-            };
+                          where item.Id == id
+                          let activeTasks = item.ProjectTasks.Where(task =>
+                              !task.IsArchived && !task.BoardColumn.IsArchived && !task.BoardColumn.Board.IsArchived &&
+                              task.BoardColumn.Board.ProjectId == item.Id)
+                          select new ProjectDetailsViewModel
+                          {
+                              Id = item.Id,
+                              Name = item.Name,
+                              Description = item.Description,
+                              Template = item.Template,
+                              CreatedAt = item.CreatedAt,
+                              WorkspaceName = item.workSpaces.Name,
+                              CreatorName = item.Users.FullName,
+                              IsArchived = item.IsArchived,
+                              BoardCount = item.Boards.Count(board => !board.IsArchived),
+                              TaskCount = activeTasks.Count(task =>
+                                  (task.BoardColumn.Status == TaskState.ToDo || task.BoardColumn.Status == TaskState.InProgress ||
+                                   task.BoardColumn.Status == TaskState.Review || task.BoardColumn.Status == TaskState.Done)),
+                              CompletedTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.Done),
+                              InProgressTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.InProgress),
+                              PendingTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.ToDo),
+                              ReviewTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.Review)
+                          };
             return await details.FirstOrDefaultAsync();
         }
 
@@ -133,8 +162,34 @@ namespace TaskFlow_Project_Managment_System.Services
                 return (false, false, errors);
             }
 
+            // Capture old values before applying changes.
+            var oldValues = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Name = project.Name,
+                Description = project.Description
+            });
+
             project.Name = model.Name.Trim();
-            project.Description = string.IsNullOrWhiteSpace(model.Description) ? null : model.Description.Trim();
+            project.Description = string.IsNullOrWhiteSpace(model.Description)
+                ? null
+                : model.Description.Trim();
+
+            // Capture new values after applying changes.
+            var newValues = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Name = project.Name,
+                Description = project.Description
+            });
+
+            await _activityLog.QueueAsync(
+                project.WorkspaceId,
+                ActivityEntityType.Project,
+                project.Id,
+                ActivityActionType.Updated,
+                $"Project '{project.Name}' was updated.",
+                oldValues,
+                newValues);
+
             await _context.SaveChangesAsync();
             return (true, false, errors);
         }
@@ -143,7 +198,9 @@ namespace TaskFlow_Project_Managment_System.Services
             await (await QuerySelectedProjectsAsync(requireManagement: true)).AsNoTracking()
             .Where(project => project.Id == id).Select(project => new ProjectPermissionsViewModel
             {
-                ProjectId = project.Id, ProjectName = project.Name, IsPersisted = project.PermissionSettings != null,
+                ProjectId = project.Id,
+                ProjectName = project.Name,
+                IsPersisted = project.PermissionSettings != null,
                 ViewAccess = project.PermissionSettings == null ? ProjectAccessLevel.WorkspaceMembers : project.PermissionSettings.ViewAccess,
                 EditAccess = project.PermissionSettings == null ? ProjectAccessLevel.ProjectCreatorOnly : project.PermissionSettings.EditAccess
             }).FirstOrDefaultAsync();
@@ -160,11 +217,39 @@ namespace TaskFlow_Project_Managment_System.Services
             var projects = await QuerySelectedProjectsAsync(requireManagement: true);
             var project = await projects.Include(item => item.PermissionSettings).FirstOrDefaultAsync(item => item.Id == id);
             if (project is null) return (false, true, errors);
+
             var settings = project.PermissionSettings ?? new ProjectPermissionSettings { ProjectId = id };
+
+            // Capture old permissions before applying changes.
+            var oldValues = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                ViewAccess = settings.ViewAccess.ToString(),
+                EditAccess = settings.EditAccess.ToString()
+            });
+
             settings.ViewAccess = model.ViewAccess;
             settings.EditAccess = model.EditAccess;
             settings.UpdatedAt = DateTime.UtcNow;
-            if (project.PermissionSettings is null) _context.ProjectPermissionSettings.Add(settings);
+
+            if (project.PermissionSettings is null)
+                _context.ProjectPermissionSettings.Add(settings);
+
+            // Capture new permissions after applying changes.
+            var newValues = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                ViewAccess = settings.ViewAccess.ToString(),
+                EditAccess = settings.EditAccess.ToString()
+            });
+
+            await _activityLog.QueueAsync(
+                project.WorkspaceId,
+                ActivityEntityType.Project,
+                project.Id,
+                ActivityActionType.Updated,
+                $"Permissions for project '{project.Name}' were updated.",
+                oldValues,
+                newValues);
+
             await _context.SaveChangesAsync();
             return (true, false, errors);
         }
@@ -189,6 +274,14 @@ namespace TaskFlow_Project_Managment_System.Services
             foreach (var board in boards.Where(board => !board.IsArchived)) { board.IsArchived = true; board.ArchivedAt = archivedAt; }
             foreach (var column in columns.Where(column => !column.IsArchived)) { column.IsArchived = true; column.ArchivedAt = archivedAt; }
             foreach (var task in tasks.Where(task => !task.IsArchived)) { task.IsArchived = true; task.ArchivedAt = archivedAt; task.ArchivedByUserId = userId; }
+
+            await _activityLog.QueueAsync(
+                project.WorkspaceId,
+                ActivityEntityType.Project,
+                project.Id,
+                ActivityActionType.Archived,
+                $"Project '{project.Name}' was archived.");
+
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
             return true;
@@ -214,6 +307,14 @@ namespace TaskFlow_Project_Managment_System.Services
             project.IsArchived = false;
             project.ArchivedAt = null;
             project.ArchivedByUserId = null;
+
+            await _activityLog.QueueAsync(
+                project.WorkspaceId,
+                ActivityEntityType.Project,
+                project.Id,
+                ActivityActionType.Restored,
+                $"Project '{project.Name}' was restored.");
+
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
             return true;
@@ -240,6 +341,14 @@ namespace TaskFlow_Project_Managment_System.Services
 
             _context.Boards.RemoveRange(_context.Boards.Where(board => board.ProjectId == id));
             await _context.SaveChangesAsync();
+
+            await _activityLog.QueueAsync(
+                project.WorkspaceId,
+                ActivityEntityType.Project,
+                project.Id,
+                ActivityActionType.Deleted,
+                $"Project '{project.Name}' was deleted.");
+
             _context.Projects.Remove(project);
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();

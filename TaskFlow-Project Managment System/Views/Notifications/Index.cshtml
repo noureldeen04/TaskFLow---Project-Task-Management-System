@@ -5,52 +5,86 @@
 }
 
 <section class="workspace-page">
-    <header class="workspace-page__header">
+    <header class="workspace-page__header d-flex justify-content-between align-items-start gap-3">
         <div>
             <h1>Notifications</h1>
-            <p class="tf-muted">Updates related to your workspaces and tasks.</p>
+            <p class="tf-muted">
+                Updates related to your workspaces and tasks.
+            </p>
         </div>
+
+        @if (Model.Any(n => !n.IsRead))
+        {
+            <form asp-controller="Notifications" asp-action="MarkAllAsRead" method="post">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn tf-btn-outline">Mark all as read</button>
+            </form>
+        }
     </header>
 
     @if (Model.Count == 0)
     {
         <div class="tf-card p-4">
             <h2 class="h5">No notifications yet</h2>
-            <p class="tf-muted mb-0">New notifications will appear here.</p>
+            <p class="tf-muted mb-0">
+                New notifications will appear here.
+            </p>
         </div>
     }
     else
     {
         <div class="workspace-list">
             @foreach (var notification in Model)
-            {   
+            {
+                <article class="tf-card p-3" style="@(notification.IsRead ? "" : "border-color: var(--tf-primary);")">
 
-                <article class="tf-card p-3">
-                    <h2 class="h6">@notification.Title</h2>
-                    <p class="mb-2">@notification.Message</p>
+                    <a asp-controller="Notifications"
+                       asp-action="Open"
+                       asp-route-id="@notification.Id"
+                       class="text-decoration-none text-reset d-block">
 
-                    <small class="tf-muted">
-                        @notification.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, h:mm tt")
-                    </small>
+                        <div class="d-flex justify-content-between align-items-start">
+                            <h2 class="h6">@notification.Title</h2>
 
-                    @if (!notification.IsRead)
-                    {
-                        <span class="badge text-bg-primary ms-2">New</span>
-                    }
+                            @if (!notification.IsRead)
+                            {
+                                <span class="badge" style="background-color: var(--tf-primary); color: var(--tf-primary-contrast, #fff);">
+                                    New
+                                </span>
+                            }
+                        </div>
+
+                        <p class="mb-2">
+                            @notification.Message
+                        </p>
+
+                        <small class="tf-muted">
+                            @notification.CreatedAt.ToLocalTime()
+                            .ToString("dd MMM yyyy, h:mm tt")
+                        </small>
+
+                    </a>
+
                     @if (!notification.IsRead)
                     {
                         <form asp-controller="Notifications"
                               asp-action="MarkAsRead"
                               method="post"
                               class="mt-2">
+
                             @Html.AntiForgeryToken()
-                            <input type="hidden" name="id" value="@notification.Id" />
+
+                            <input type="hidden"
+                                   name="id"
+                                   value="@notification.Id" />
 
                             <button type="submit" class="btn tf-btn-outline">
                                 Mark as read
                             </button>
+
                         </form>
                     }
+
                 </article>
             }
         </div>

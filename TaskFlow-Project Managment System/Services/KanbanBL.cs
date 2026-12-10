@@ -6,7 +6,11 @@ using WorkflowStatus = TaskFlow_Project_Managment_System.Models.Enums.TaskStatus
 
 namespace TaskFlow_Project_Managment_System.Services;
 
-public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspaceAccess)
+public sealed class KanbanBL(
+    WorkFlowContext db,
+    WorkspaceAccessService workspaceAccess,
+    ActivityLogService activityLog ,
+    NotificationService notificationService)
 {
     private IQueryable<Models.Project> ActiveProjects(int? workspaceId) =>
         db.Projects.Where(project =>
@@ -74,14 +78,69 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         if (!await ActiveProjects(workspaceId).AnyAsync(p => p.Id == projectId) ||
             string.IsNullOrWhiteSpace(title) || title.Trim().Length > 150 || description?.Length > 500) return null;
-        var board = new Board { ProjectId = projectId, Title = title.Trim(), Description = description, CreatedAt = DateTime.UtcNow };
+
+        var board = new Board
+        {
+            ProjectId = projectId,
+            Title = title.Trim(),
+            Description = description,
+            CreatedAt = DateTime.UtcNow
+        };
+
         await using var transaction = await db.Database.BeginTransactionAsync();
-        db.Boards.Add(board); await db.SaveChangesAsync();
-        db.BoardColumns.AddRange(
-            new BoardColumn { BoardId = board.Id, Title = "To Do", Order = 0, Status = WorkflowStatus.Taskstatus.ToDo },
-            new BoardColumn { BoardId = board.Id, Title = "In Progress", Order = 1, Status = WorkflowStatus.Taskstatus.InProgress },
-            new BoardColumn { BoardId = board.Id, Title = "Done", Order = 2, Status = WorkflowStatus.Taskstatus.Done });
-        await db.SaveChangesAsync(); await transaction.CommitAsync(); return board.Id;
+
+        db.Boards.Add(board);
+        await db.SaveChangesAsync();
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Board,
+            board.Id,
+            ActivityActionType.Created,
+            $"Board '{board.Title}' was created.");
+
+        var columns = new List<BoardColumn>
+        {
+            new BoardColumn
+            {
+                BoardId = board.Id,
+                Title = "To Do",
+                Order = 0,
+                Status = WorkflowStatus.Taskstatus.ToDo
+            },
+            new BoardColumn
+            {
+                BoardId = board.Id,
+                Title = "In Progress",
+                Order = 1,
+                Status = WorkflowStatus.Taskstatus.InProgress
+            },
+            new BoardColumn
+            {
+                BoardId = board.Id,
+                Title = "Done",
+                Order = 2,
+                Status = WorkflowStatus.Taskstatus.Done
+            }
+        };
+
+        db.BoardColumns.AddRange(columns);
+        await db.SaveChangesAsync();
+
+        foreach (var column in columns)
+        {
+            await activityLog.QueueAsync(
+                workspaceId,
+                ActivityEntityType.BoardColumn,
+                column.Id,
+                ActivityActionType.Created,
+                $"Column '{column.Title}' was created in board '{board.Title}'.");
+        }
+
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        return board.Id;
     }
 
     public async Task<int?> CreateColumnAsync(int boardId, string title, int status, int? projectId)
@@ -90,8 +149,23 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
         var board = await WorkspaceBoards(workspaceId, projectId).FirstOrDefaultAsync(b => b.Id == boardId && !b.IsArchived);
         if (board is null || string.IsNullOrWhiteSpace(title) || title.Trim().Length > 100 || !Enum.IsDefined(typeof(WorkflowStatus.Taskstatus), status)) return null;
         var order = (await WorkspaceColumns(workspaceId, board.ProjectId, board.Id).Select(c => (int?)c.Order).MaxAsync() ?? -1) + 1;
-        db.BoardColumns.Add(new BoardColumn { BoardId = boardId, Title = title.Trim(), Order = order, Status = (WorkflowStatus.Taskstatus)status });
-        await db.SaveChangesAsync(); return board.ProjectId;
+        var column = new BoardColumn { BoardId = boardId, Title = title.Trim(), Order = order, Status = (WorkflowStatus.Taskstatus)status };
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+
+        db.BoardColumns.Add(column);
+        await db.SaveChangesAsync();
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.BoardColumn,
+            column.Id,
+            ActivityActionType.Created,
+            $"Column '{column.Title}' was created.");
+
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return board.ProjectId;
     }
 
     public async Task<int?> UpdateBoardAsync(int boardId, string title, string? description, int? projectId)
@@ -99,26 +173,92 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var board = await WorkspaceBoards(workspaceId, projectId).FirstOrDefaultAsync(b => b.Id == boardId && !b.IsArchived);
         if (board is null || string.IsNullOrWhiteSpace(title) || title.Trim().Length > 150 || description?.Length > 500) return null;
-        board.Title = title.Trim(); board.Description = description; await db.SaveChangesAsync(); return board.ProjectId;
+        board.Title = title.Trim();
+        board.Description = description;
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Board,
+            board.Id,
+            ActivityActionType.Updated,
+            $"Board '{board.Title}' was updated.");
+
+        await db.SaveChangesAsync();
+        return board.ProjectId;
     }
 
     public async Task<bool> CreateLabelAsync(int projectId, string name, string color)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
-        if (!await ActiveProjects(workspaceId).AnyAsync(p => p.Id == projectId) || string.IsNullOrWhiteSpace(name) ||
-            name.Trim().Length > 50 || string.IsNullOrWhiteSpace(color) ||
+        if (!await ActiveProjects(workspaceId).AnyAsync(p => p.Id == projectId) ||
+            string.IsNullOrWhiteSpace(name) ||
+            name.Trim().Length > 50 ||
+            string.IsNullOrWhiteSpace(color) ||
             !System.Text.RegularExpressions.Regex.IsMatch(color, "^#[0-9a-fA-F]{6}$") ||
-            await db.Labels.AnyAsync(l => l.ProjectId == projectId && l.Name == name.Trim())) return false;
-        db.Labels.Add(new Label { ProjectId = projectId, Name = name.Trim(), Color = color }); await db.SaveChangesAsync(); return true;
+            await db.Labels.AnyAsync(l => l.ProjectId == projectId && l.Name == name.Trim()))
+        {
+            return false;
+        }
+
+        var label = new Label
+        {
+            ProjectId = projectId,
+            Name = name.Trim(),
+            Color = color
+        };
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+
+        db.Labels.Add(label);
+        await db.SaveChangesAsync();
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Label,
+            label.Id,
+            ActivityActionType.Created,
+            $"Label '{label.Name}' was created.");
+
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return true;
     }
 
     public async Task<bool> CreateCustomFieldAsync(int projectId, string name, int type, bool required)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
-        if (!await ActiveProjects(workspaceId).AnyAsync(p => p.Id == projectId) || string.IsNullOrWhiteSpace(name) ||
-            name.Trim().Length > 100 || !Enum.IsDefined(typeof(CustomFieldType), type) ||
-            await db.CustomFields.AnyAsync(f => f.ProjectId == projectId && f.Name == name.Trim())) return false;
-        db.CustomFields.Add(new CustomField { ProjectId = projectId, Name = name.Trim(), DataType = (CustomFieldType)type, IsRequired = required }); await db.SaveChangesAsync(); return true;
+        if (!await ActiveProjects(workspaceId).AnyAsync(p => p.Id == projectId) ||
+            string.IsNullOrWhiteSpace(name) ||
+            name.Trim().Length > 100 ||
+            !Enum.IsDefined(typeof(CustomFieldType), type) ||
+            await db.CustomFields.AnyAsync(f => f.ProjectId == projectId && f.Name == name.Trim()))
+        {
+            return false;
+        }
+
+        var customField = new CustomField
+        {
+            ProjectId = projectId,
+            Name = name.Trim(),
+            DataType = (CustomFieldType)type,
+            IsRequired = required
+        };
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+
+        db.CustomFields.Add(customField);
+        await db.SaveChangesAsync();
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.CustomField,
+            customField.Id,
+            ActivityActionType.Created,
+            $"Custom field '{customField.Name}' was created.");
+
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return true;
     }
 
     public async Task<int?> UpdateColumnAsync(int columnId, string title, int? status, int? boardId, int? projectId)
@@ -128,7 +268,18 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
             .FirstOrDefaultAsync(c => c.Id == columnId && !c.IsArchived && !c.Board.IsArchived);
         if (column is null || string.IsNullOrWhiteSpace(title) || title.Trim().Length > 100 ||
             (status.HasValue && !Enum.IsDefined(typeof(WorkflowStatus.Taskstatus), status.Value))) return null;
-        column.Title = title.Trim(); if (status.HasValue) column.Status = (WorkflowStatus.Taskstatus)status.Value; await db.SaveChangesAsync(); return column.Board.ProjectId;
+        column.Title = title.Trim();
+        if (status.HasValue) column.Status = (WorkflowStatus.Taskstatus)status.Value;
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.BoardColumn,
+            column.Id,
+            ActivityActionType.Updated,
+            $"Column '{column.Title}' was updated.");
+
+        await db.SaveChangesAsync();
+        return column.Board.ProjectId;
     }
 
     public async Task<int?> ReorderColumnAsync(int columnId, int direction, int? boardId, int? projectId)
@@ -157,6 +308,15 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
             await db.SaveChangesAsync();
             column.Order = newOrder;
             await db.SaveChangesAsync();
+
+            await activityLog.QueueAsync(
+                workspaceId,
+                ActivityEntityType.BoardColumn,
+                column.Id,
+                ActivityActionType.Moved,
+                $"Column '{column.Title}' was reordered.");
+
+            await db.SaveChangesAsync();
         }
         await transaction.CommitAsync();
         return column.Board.ProjectId;
@@ -172,6 +332,14 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
             return (column.Board.ProjectId, true, true);
 
         db.BoardColumns.Remove(column);
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.BoardColumn,
+            column.Id,
+            ActivityActionType.Deleted,
+            $"Column '{column.Title}' was deleted.");
+
         await db.SaveChangesAsync();
         return (column.Board.ProjectId, true, false);
     }
@@ -185,6 +353,16 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
 
         column.IsArchived = !column.IsArchived;
         column.ArchivedAt = column.IsArchived ? DateTime.UtcNow : null;
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.BoardColumn,
+            column.Id,
+            column.IsArchived ? ActivityActionType.Archived : ActivityActionType.Restored,
+            column.IsArchived
+                ? $"Column '{column.Title}' was archived."
+                : $"Column '{column.Title}' was restored.");
+
         await db.SaveChangesAsync();
         return column.Board.ProjectId;
     }
@@ -197,6 +375,16 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
 
         board.IsArchived = !board.IsArchived;
         board.ArchivedAt = board.IsArchived ? DateTime.UtcNow : null;
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Board,
+            board.Id,
+            board.IsArchived ? ActivityActionType.Archived : ActivityActionType.Restored,
+            board.IsArchived
+                ? $"Board '{board.Title}' was archived."
+                : $"Board '{board.Title}' was restored.");
+
         await db.SaveChangesAsync();
         return board.ProjectId;
     }
@@ -210,6 +398,14 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
             return (board.ProjectId, true, true);
 
         db.Boards.Remove(board);
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Board,
+            board.Id,
+            ActivityActionType.Deleted,
+            $"Board '{board.Title}' was deleted.");
+
         await db.SaveChangesAsync();
         return (board.ProjectId, true, false);
     }
@@ -221,12 +417,17 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         if (workspaceId is null) return false;
 
+        var actorUserId = await workspaceAccess.GetCurrentUserIdAsync();
+
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         var activeTasks = ActiveTasks(workspaceId);
-        var task = await activeTasks.FirstOrDefaultAsync(t => t.Id == taskId &&
-            (!projectId.HasValue || t.ProjectId == projectId) &&
-            t.BoardColumn.BoardId == boardId &&
-            t.BoardColumnId == sourceColumnId);
+        var task = await activeTasks
+           .Include(t => t.BoardColumn)
+           .Include(t => t.TaskAssignees)
+           .FirstOrDefaultAsync(t => t.Id == taskId &&
+              (!projectId.HasValue || t.ProjectId == projectId) &&
+              t.BoardColumn.BoardId == boardId &&
+              t.BoardColumnId == sourceColumnId);
         if (task is null) return false;
 
         var column = await WorkspaceColumns(workspaceId, task.ProjectId, boardId)
@@ -234,6 +435,8 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
         if (column is null) return false;
 
         var originalColumnId = task.BoardColumnId;
+        var originalColumnTitle = task.BoardColumn.Title;
+        var originalStatus = task.BoardColumn.Status;
         var projectTasks = activeTasks.Where(t => t.ProjectId == task.ProjectId && t.Id != task.Id);
         var sourceTasks = await TasksInColumnAsync(projectTasks, originalColumnId);
         if (originalColumnId == column.Id)
@@ -249,8 +452,59 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
             destinationTasks.Insert(Math.Clamp(destinationPosition, 0, destinationTasks.Count), task);
             SetPositions(destinationTasks);
         }
+
+        var actionType = originalColumnId != column.Id && originalStatus != column.Status
+            ? ActivityActionType.StatusChanged
+            : ActivityActionType.Moved;
+        var description = actionType == ActivityActionType.StatusChanged
+            ? $"Task '{task.Title}' moved from '{originalColumnTitle}' to '{column.Title}'."
+            : $"Task '{task.Title}' moved to column '{column.Title}'.";
+
+        await activityLog.QueueAsync(
+    workspaceId,
+    ActivityEntityType.Task,
+    task.Id,
+    actionType,
+    description);
+
+        var notificationsToSend = new List<Notification>();
+
+        if (originalColumnId != column.Id)
+        {
+            var recipients = task.TaskAssignees
+                .Select(a => a.UserId)
+                .Where(userId => userId != actorUserId)
+                .Distinct()
+                .ToList();
+
+            var title = actionType == ActivityActionType.StatusChanged
+                ? "Task status changed"
+                : "Task moved";
+
+            var type = actionType == ActivityActionType.StatusChanged
+                ? "TaskStatusChanged"
+                : "TaskMoved";
+
+            foreach (var userId in recipients)
+            {
+                notificationsToSend.Add(notificationService.Create(
+                    userId,
+                    workspaceId,
+                    title,
+                    description,
+                    type,
+                    $"/Task/Details/{task.Id}"));
+            }
+        }
+
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
+
+        foreach (var notification in notificationsToSend)
+        {
+            await notificationService.SendToUserAsync(notification);
+        }
+
         return true;
     }
 
@@ -259,7 +513,9 @@ public sealed class KanbanBL(WorkFlowContext db, WorkspaceAccessService workspac
             .OrderBy(t => t.Position).ThenBy(t => t.Id).ToListAsync();
 
     private static void SetPositions(IReadOnlyList<AllTask> tasks)
-    { for (var index = 0; index < tasks.Count; index++) tasks[index].Position = index; }
+    {
+        for (var index = 0; index < tasks.Count; index++) tasks[index].Position = index;
+    }
 }
 
 public sealed record KanbanPageData(IReadOnlyList<Models.Project> Projects, Models.Project? Project, Board? Board);

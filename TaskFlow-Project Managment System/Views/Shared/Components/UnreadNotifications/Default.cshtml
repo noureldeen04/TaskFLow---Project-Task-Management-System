@@ -1,15 +1,75 @@
-﻿@model int
+﻿@model TaskFlow_Project_Managment_System.Models.ViewModels.NotificationDropdownViewModel
 
-<a asp-controller="Notifications"
-   asp-action="Index"
-   class="tf-icon-button tf-notification-bell"
-   aria-label="Notifications"
-   title="Notifications">
-    <i class="bi bi-bell" aria-hidden="true"></i>
+<div class="tf-notification-menu" id="tf-notification-menu">
 
-    @if (Model > 0)
-    {
+    <button class="tf-icon-button tf-notification-bell"
+            id="tf-notification-toggle"
+            type="button"
+            aria-label="Notifications"
+            title="Notifications"
+            aria-expanded="false"
+            aria-controls="tf-notification-dropdown"
+            data-unread-count="@Model.UnreadCount"
+            data-index-url="@Url.Action("Index", "Notifications")"
+            data-open-url-template="@Url.Action("Open", "Notifications", new { id = "__id__" })">
+
+        <i class="bi bi-bell" aria-hidden="true"></i>
+
         <span class="tf-notification-dot"
-              aria-label="@Model unread notifications"></span>
-    }
-</a>
+              id="tf-notification-dot"
+              aria-label="@Model.UnreadCount unread notifications"
+              hidden="@(Model.UnreadCount == 0)">
+        </span>
+    </button>
+
+    <div class="tf-notification-dropdown"
+         id="tf-notification-dropdown"
+         hidden>
+
+        <div class="tf-notification-dropdown-header">
+            <h2>Notifications</h2>
+
+            <span id="tf-notification-unread-label"
+                  hidden="@(Model.UnreadCount == 0)">
+                @Model.UnreadCount unread
+            </span>
+        </div>
+
+        <div class="tf-notification-dropdown-list"
+             id="tf-notification-list">
+
+            @if (Model.RecentNotifications.Count == 0)
+            {
+                <p class="tf-notification-empty" id="tf-notification-empty">
+                    No notifications yet.
+                </p>
+            }
+            else
+            {
+                @foreach (var notification in Model.RecentNotifications)
+                {
+                    <a asp-controller="Notifications"
+                       asp-action="Open"
+                       asp-route-id="@notification.Id"
+                       class="tf-notification-item @(notification.IsRead ? "" : "unread")"
+                       data-notification-id="@notification.Id">
+
+                        <strong>@notification.Title</strong>
+                        <span>@notification.Message</span>
+
+                        <small>
+                            @notification.CreatedAt.ToLocalTime().ToString("dd MMM, h:mm tt")
+                        </small>
+                    </a>
+                }
+            }
+        </div>
+
+        <div class="tf-notification-dropdown-footer">
+            <a asp-controller="Notifications"
+               asp-action="Index">
+                View All Notifications
+            </a>
+        </div>
+    </div>
+</div>

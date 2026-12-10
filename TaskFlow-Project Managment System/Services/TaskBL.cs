@@ -8,11 +8,19 @@ using System.Globalization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using System.Text.Json;
 
 namespace TaskFlow_Project_Managment_System.Services;
 
-public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, IConfiguration configuration,
-    WorkspaceAccessService workspaceAccess)
+public sealed class TaskBL(
+    WorkFlowContext db,
+    IWebHostEnvironment environment,
+    IConfiguration configuration,
+    WorkspaceAccessService workspaceAccess,
+    ActivityLogService activityLog,
+    NotificationService notificationService,
+    IAccountEmailSender emailSender,
+    ILogger<TaskBL> logger )
 {
     internal IQueryable<Models.Project> ActiveProjects(int? workspaceId) =>
         db.Projects.Where(project => workspaceId.HasValue &&
@@ -62,8 +70,13 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         if (task is null) return null;
         var model = new TaskFormViewModel
         {
-            Id = task.Id, Title = task.Title, Description = task.Description, ProjectId = task.ProjectId,
-            BoardColumnId = task.BoardColumnId, Priority = (int)task.Priority, DueDate = task.DueDate,
+            Id = task.Id,
+            Title = task.Title,
+            Description = task.Description,
+            ProjectId = task.ProjectId,
+            BoardColumnId = task.BoardColumnId,
+            Priority = (int)task.Priority,
+            DueDate = task.DueDate,
             EstimatedTime = task.EstimatedTime,
             AssigneeIds = task.TaskAssignees.Select(a => a.UserId).ToList(),
             LabelIds = task.TaskLabels.Select(l => l.LabelId).ToList()
@@ -92,9 +105,9 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         if (!Enum.IsDefined(typeof(TaskPriority.Taskpriority), model.Priority)) errors.Add("Choose a supported task priority.");
         if (model.EstimatedTime is < 0 or > 999999.99m) errors.Add("Estimated time must be between 0 and 999,999.99 hours.");
         if (isEdit && model.ProjectId != projectId) errors.Add("A task cannot change project through the edit form.");
-        var assigneeIds = isEdit ? model.AssigneeIds.Distinct().ToList() : new List<int>();
+        var assigneeIds = model.AssigneeIds.Distinct().ToList();
         var eligibleUsers = EligibleUsers(workspaceId);
-        if (!isEdit && model.AssigneeIds.Count > 0) errors.Add("Assign users after creating the task.");
+        
         if (assigneeIds.Count > 0 && await eligibleUsers.CountAsync(u => assigneeIds.Contains(u.Id)) != assigneeIds.Count)
             errors.Add("Assignees must belong to or own the project workspace.");
         if (!isEdit && !await eligibleUsers.AnyAsync(u => u.Id == project.CreatedByUserId))
@@ -103,6 +116,45 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
             errors.Add("Choose labels belonging to this project.");
         if (errors.Count > 0) return errors;
 
+        var previousAssigneeIds = isEdit
+            ? task!.TaskAssignees.Select(assignment => assignment.UserId).ToHashSet()
+            : new HashSet<int>();
+        var nextAssigneeIds = assigneeIds.ToHashSet();
+        var previousLabelIds = isEdit
+            ? task!.TaskLabels.Select(label => label.LabelId).ToHashSet()
+            : new HashSet<int>();
+        var nextLabelIds = model.LabelIds.Distinct().ToHashSet();
+        var changedFields = new Dictionary<string, (string? OldValue, string? NewValue)>();
+        if (isEdit)
+        {
+            AddChangedField(changedFields, "Title", task!.Title, model.Title.Trim());
+            AddChangedField(changedFields, "Description", task.Description, model.Description);
+            AddChangedField(changedFields, "Priority", task.Priority.ToString(),
+                ((TaskPriority.Taskpriority)model.Priority).ToString());
+            AddChangedField(changedFields, "Due date", task.DueDate?.ToString("O"), model.DueDate?.ToString("O"));
+            AddChangedField(changedFields, "Estimated time", task.EstimatedTime?.ToString(CultureInfo.InvariantCulture),
+                model.EstimatedTime?.ToString(CultureInfo.InvariantCulture));
+            if (task.BoardColumnId != model.BoardColumnId)
+            {
+                var oldColumnName = await db.BoardColumns.Where(column => column.Id == task.BoardColumnId)
+                    .Select(column => column.Title).FirstOrDefaultAsync();
+                var newColumnName = await db.BoardColumns.Where(column => column.Id == model.BoardColumnId)
+                    .Select(column => column.Title).FirstOrDefaultAsync();
+                AddChangedField(changedFields, "Status/column", oldColumnName, newColumnName);
+            }
+
+            if (!previousLabelIds.SetEquals(nextLabelIds))
+            {
+                var changedLabelIds = previousLabelIds.Union(nextLabelIds).ToList();
+                var labelNames = await db.Labels.Where(label => changedLabelIds.Contains(label.Id))
+                    .ToDictionaryAsync(label => label.Id, label => label.Name);
+                AddChangedField(changedFields, "Labels",
+                    string.Join(", ", previousLabelIds.Order().Select(id => labelNames.GetValueOrDefault(id))),
+                    string.Join(", ", nextLabelIds.Order().Select(id => labelNames.GetValueOrDefault(id))));
+            }
+        }
+
+        var notificationsToSend = new List<Notification>();
         await using var transaction = await db.Database.BeginTransactionAsync();
         var oldColumnId = task?.BoardColumnId;
         if (task is null)
@@ -123,11 +175,256 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
             SetTaskPositions(oldColumnTasks);
         }
         foreach (var userId in assigneeIds) db.TaskAssignees.Add(new TaskAssignee { TaskId = task.Id, UserId = userId, AssignedAt = DateTime.UtcNow });
-        foreach (var labelId in model.LabelIds.Distinct()) db.TaskLabels.Add(new TaskLabel { TaskId = task.Id, LabelId = labelId });
+        foreach (var labelId in nextLabelIds) db.TaskLabels.Add(new TaskLabel { TaskId = task.Id, LabelId = labelId });
+
+        var updateActivity = await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Task,
+            task.Id,
+            isEdit ? ActivityActionType.Updated : ActivityActionType.Created,
+            isEdit
+                ? changedFields.Count == 0
+                    ? $"Task '{task.Title}' was updated."
+                    : $"Task '{task.Title}' was updated: {string.Join(", ", changedFields.Keys)}."
+                : $"Task '{task.Title}' was created.");
+
+
+        var addedAssigneeIds = nextAssigneeIds
+            .Except(previousAssigneeIds)
+            .ToHashSet();
+
+        var removedAssigneeIds = previousAssigneeIds
+            .Except(nextAssigneeIds)
+            .ToHashSet();
+
+        var changedAssigneeIds = addedAssigneeIds
+            .Union(removedAssigneeIds)
+            .ToList();
+
+        var assigneeUsers = await db.Users
+            .Where(user => changedAssigneeIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.FullName, user.Email, user.EmailConfirmed })
+            .ToListAsync();
+
+        var assigneeNames = assigneeUsers.ToDictionary(user => user.Id, user => user.FullName);
+        var assigneeEmails = assigneeUsers.ToDictionary(user => user.Id, user => (user.Email, user.EmailConfirmed));
+
+        var assignmentEmailsToSend = new List<(string Email, string Subject, string HtmlBody)>();
+
+        foreach (var userId in changedAssigneeIds)
+        {
+            var assigned = addedAssigneeIds.Contains(userId);
+            var assigneeName = assigneeNames.GetValueOrDefault(userId, "a member");
+
+            await activityLog.QueueAsync(
+                workspaceId,
+                ActivityEntityType.Task,
+                task.Id,
+                assigned ? ActivityActionType.Assigned : ActivityActionType.Unassigned,
+                $"{(assigned ? "Assigned" : "Unassigned")} '{assigneeName}' {(assigned ? "to" : "from")} task '{task.Title}'.",
+                assigned ? null : assigneeName,
+                assigned ? assigneeName : null);
+
+            if (userId != actorUserId.Value)
+            {
+                notificationsToSend.Add(notificationService.Create(
+                    userId,
+                    workspaceId,
+                    assigned ? "New task assignment" : "Task assignment removed",
+                    assigned
+                        ? $"You have been assigned to task '{task.Title}'."
+                        : $"You have been removed from task '{task.Title}'.",
+                    assigned ? "TaskAssigned" : "TaskUnassigned",
+                    $"/Task/Details/{task.Id}"));
+
+                if (assigned && assigneeEmails.TryGetValue(userId, out var emailInfo) &&
+                    emailInfo.EmailConfirmed && !string.IsNullOrWhiteSpace(emailInfo.Email))
+                {
+                    var subject = $"New task assignment: {task.Title}";
+                    var htmlBody = $"""
+                        <h2>New Task Assignment</h2>
+                        <p>You have been assigned to task <strong>{System.Net.WebUtility.HtmlEncode(task.Title)}</strong>.</p>
+                        """;
+                    assignmentEmailsToSend.Add((emailInfo.Email!, subject, htmlBody));
+                }
+            }
+        }
+
+        if (isEdit && changedFields.Count > 0)
+        {
+            var existingAssigneesToNotify = previousAssigneeIds
+                .Intersect(nextAssigneeIds)
+                .Where(userId => userId != actorUserId.Value)
+                .ToList();
+
+            foreach (var userId in existingAssigneesToNotify)
+            {
+                notificationsToSend.Add(notificationService.Create(
+                    userId,
+                    workspaceId,
+                    "Task updated",
+                    $"Task '{task.Title}' has been updated.",
+                    "TaskUpdated",
+                    $"/Task/Details/{task.Id}"));
+            }
+        }
+
+
+        if (changedFields.Count > 0)
+        {
+            updateActivity.OldValues = JsonSerializer.Serialize(changedFields.ToDictionary(
+                item => item.Key, item => item.Value.OldValue));
+            updateActivity.NewValues = JsonSerializer.Serialize(changedFields.ToDictionary(
+                item => item.Key, item => item.Value.NewValue));
+        }
+
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
+        var reminderAssigneeIds = addedAssigneeIds.ToHashSet();
+
+        if (isEdit && changedFields.ContainsKey("Due date"))
+        {
+            reminderAssigneeIds.UnionWith(nextAssigneeIds);
+        }
+
+        if (reminderAssigneeIds.Count > 0)
+        {
+            await SendImmediateDueDateRemindersAsync(
+                task,
+                reminderAssigneeIds,
+                workspaceId.Value);
+        }
+        foreach (var notification in notificationsToSend)
+        {
+            await notificationService.SendToUserAsync(notification);
+        }
+
+        foreach (var email in assignmentEmailsToSend)
+        {
+            try
+            {
+                await emailSender.SendAsync(email.Email, email.Subject, email.HtmlBody);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Failed to send assignment email to {Email} for task {TaskId}.", email.Email, task.Id);
+            }
+        }
+
         model.Id = task.Id;
         return errors;
+    }
+
+    private async Task SendImmediateDueDateRemindersAsync(
+    AllTask task,
+    IEnumerable<int> assigneeIds,
+    int workspaceId)
+    {
+        if (!task.DueDate.HasValue)
+            return;
+
+        TimeZoneInfo cairoTimeZone;
+
+        try
+        {
+            cairoTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo");
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            cairoTimeZone = TimeZoneInfo.FindSystemTimeZoneById("Egypt Standard Time");
+        }
+
+        var cairoNow = TimeZoneInfo.ConvertTimeFromUtc(
+            DateTime.UtcNow,
+            cairoTimeZone);
+
+        var nowLocal = DateTime.SpecifyKind(
+            cairoNow,
+            DateTimeKind.Unspecified);
+
+        var dueDate = DateTime.SpecifyKind(
+            task.DueDate.Value,
+            DateTimeKind.Unspecified);
+
+        var remainingTime = dueDate - nowLocal;
+
+        if (remainingTime <= TimeSpan.Zero ||
+            remainingTime > TimeSpan.FromHours(24))
+        {
+            return;
+        }
+
+        var relatedUrl = $"/Task/Details/{task.Id}";
+
+        var message =
+            $"This task is due on {dueDate:yyyy-MM-dd HH:mm} (Cairo time).";
+
+        var users = await db.Users
+            .Where(user => assigneeIds.Contains(user.Id))
+            .ToListAsync();
+
+        foreach (var user in users)
+        {
+            var alreadyNotified = await db.Notifications.AnyAsync(n =>
+                n.UserId == user.Id &&
+                n.Type == "TaskDueSoon" &&
+                n.RelatedUrl == relatedUrl &&
+                n.Message == message);
+
+            if (alreadyNotified)
+                continue;
+
+            if (user.EmailConfirmed &&
+                !string.IsNullOrWhiteSpace(user.Email))
+            {
+                try
+                {
+                    var subject = $"Task due soon: {task.Title}";
+
+                    var htmlBody = $"""
+                    <h2>Task Due Soon</h2>
+                    <p>Your assigned task <strong>{System.Net.WebUtility.HtmlEncode(task.Title)}</strong> is due within the next 24 hours.</p>
+                    <p>Due date: {dueDate:dd MMM yyyy, hh:mm tt} (Cairo time)</p>
+                    """;
+
+                    await emailSender.SendAsync(
+                        user.Email,
+                        subject,
+                        htmlBody);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(
+                        ex,
+                        "Failed to send immediate due date reminder to user {UserId} for task {TaskId}.",
+                        user.Id,
+                        task.Id);
+
+                    
+                }
+            }
+
+            var notification = notificationService.Create(
+                user.Id,
+                workspaceId,
+                $"Task due soon: {task.Title}",
+                message,
+                "TaskDueSoon",
+                relatedUrl);
+
+            await db.SaveChangesAsync();
+
+            await notificationService.SendToUserAsync(notification);
+        }
+    }
+    private static void AddChangedField(
+        IDictionary<string, (string? OldValue, string? NewValue)> changes,
+        string field,
+        string? oldValue,
+        string? newValue)
+    {
+        if (!string.Equals(oldValue, newValue, StringComparison.Ordinal))
+            changes[field] = (oldValue, newValue);
     }
 
     public async Task<TaskDetailsData> GetDetailsPageAsync(int id, bool includeArchived = false)
@@ -152,11 +449,42 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
     public async Task<bool> DeleteAsync(int id)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
-        var task = await WorkspaceTasks(workspaceId).Include(t => t.TaskLabels).Include(t => t.Attachments)
+        var actorUserId = await workspaceAccess.GetCurrentUserIdAsync();
+        var task = await WorkspaceTasks(workspaceId)
+            .Include(t => t.TaskAssignees)
+            .Include(t => t.TaskLabels)
+            .Include(t => t.Attachments)
             .FirstOrDefaultAsync(t => t.Id == id);
         if (task is null) return false;
         var attachmentPaths = task.Attachments.Select(attachment => ResolveAttachmentPath(attachment.StorageKey)).ToList();
-        db.TaskLabels.RemoveRange(task.TaskLabels); db.Tasks.Remove(task); await db.SaveChangesAsync();
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Task,
+            task.Id,
+            ActivityActionType.Deleted,
+            $"Task '{task.Title}' was deleted.");
+
+        var notificationsToSend = task.TaskAssignees
+            .Select(a => a.UserId)
+            .Where(userId => actorUserId is null || userId != actorUserId.Value)
+            .Distinct()
+            .Select(userId => notificationService.Create(
+                userId,
+                workspaceId,
+                "Task deleted",
+                $"Task '{task.Title}' was deleted.",
+                "TaskDeleted",
+                $"/Tasks?projectId={task.ProjectId}"))
+            .ToList();
+
+        db.TaskLabels.RemoveRange(task.TaskLabels);
+        db.Tasks.Remove(task);
+        await db.SaveChangesAsync();
+
+        foreach (var notification in notificationsToSend)
+            await notificationService.SendToUserAsync(notification);
+
         foreach (var path in attachmentPaths) if (File.Exists(path)) File.Delete(path);
         return true;
     }
@@ -164,8 +492,13 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
     public async Task<(bool Success, string? Error)> MoveToProjectAsync(int id, int projectId, int columnId)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
+        var actorUserId = await workspaceAccess.GetCurrentUserIdAsync();
         var activeTasks = ActiveTasks(workspaceId);
-        var task = await activeTasks.Include(t => t.TaskLabels).Include(t => t.customFieldValues).FirstOrDefaultAsync(t => t.Id == id);
+        var task = await activeTasks
+            .Include(t => t.TaskAssignees)
+            .Include(t => t.TaskLabels)
+            .Include(t => t.customFieldValues)
+            .FirstOrDefaultAsync(t => t.Id == id);
         if (task is null || !await ActiveColumns(workspaceId, projectId).AnyAsync(c => c.Id == columnId))
             return (false, null);
 
@@ -178,11 +511,39 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         task.BoardColumnId = columnId;
         task.Position = (await activeTasks.Where(t => t.BoardColumnId == columnId && t.Id != task.Id)
             .Select(t => (int?)t.Position).MaxAsync() ?? -1) + 1;
-        db.TaskLabels.RemoveRange(task.TaskLabels); db.TaskCustomFieldValues.RemoveRange(task.customFieldValues);
+        db.TaskLabels.RemoveRange(task.TaskLabels);
+        db.TaskCustomFieldValues.RemoveRange(task.customFieldValues);
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Task,
+            task.Id,
+            ActivityActionType.Moved,
+            $"Task '{task.Title}' was moved to another project.");
+
+        var notificationsToSend = task.TaskAssignees
+            .Select(a => a.UserId)
+            .Where(userId => actorUserId is null || userId != actorUserId.Value)
+            .Distinct()
+            .Select(userId => notificationService.Create(
+                userId,
+                workspaceId,
+                "Task moved to another project",
+                $"Task '{task.Title}' was moved to another project.",
+                "TaskMovedToProject",
+                $"/Task/Details/{task.Id}"))
+            .ToList();
+
         await db.SaveChangesAsync();
         var oldColumnTasks = await ActiveTasksInColumnAsync(workspaceId, oldColumnId, task.Id);
         SetTaskPositions(oldColumnTasks);
-        await db.SaveChangesAsync(); await transaction.CommitAsync(); return (true, null);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        foreach (var notification in notificationsToSend)
+            await notificationService.SendToUserAsync(notification);
+
+        return (true, null);
     }
 
     public async Task<int?> CopyToProjectAsync(int id, int projectId, int columnId)
@@ -200,9 +561,17 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         var project = await ActiveProjects(workspaceId).SingleOrDefaultAsync(p => p.Id == projectId);
         if (project is null || !await EligibleUsers(workspaceId).AnyAsync(u => u.Id == project.CreatedByUserId)) return null;
         await using var transaction = await db.Database.BeginTransactionAsync();
-        var copy = new AllTask { Title = source.Title, Description = source.Description, ProjectId = project.Id,
-            BoardColumnId = columnId, CreatedByUserId = actorUserId.Value, Priority = source.Priority,
-            DueDate = source.DueDate, EstimatedTime = source.EstimatedTime };
+        var copy = new AllTask
+        {
+            Title = source.Title,
+            Description = source.Description,
+            ProjectId = project.Id,
+            BoardColumnId = columnId,
+            CreatedByUserId = actorUserId.Value,
+            Priority = source.Priority,
+            DueDate = source.DueDate,
+            EstimatedTime = source.EstimatedTime
+        };
         copy.Position = (await activeTasks.Where(t => t.BoardColumnId == columnId)
             .Select(t => (int?)t.Position).MaxAsync() ?? -1) + 1;
         db.Tasks.Add(copy); await db.SaveChangesAsync();
@@ -215,69 +584,279 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         var fields = await db.CustomFields.Where(f => f.ProjectId == project.Id).ToListAsync();
         foreach (var value in source.customFieldValues)
         { var field = fields.FirstOrDefault(f => f.Name == value.CustomField.Name); if (field is not null) db.TaskCustomFieldValues.Add(new TaskCustomFieldValue { TaskId = copy.Id, CustomFieldId = field.Id, Value = value.Value }); }
-        await db.SaveChangesAsync(); await transaction.CommitAsync(); return copy.Id;
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Task,
+            copy.Id,
+            ActivityActionType.Created,
+            $"Task '{copy.Title}' was copied to this project.");
+
+        var notificationsToSend = source.TaskAssignees
+            .Select(a => a.UserId)
+            .Where(userId => userId != actorUserId.Value)
+            .Distinct()
+            .Select(userId => notificationService.Create(
+                userId,
+                workspaceId,
+                "New task assignment",
+                $"You have been assigned to task '{copy.Title}'.",
+                "TaskAssigned",
+                $"/Task/Details/{copy.Id}"))
+            .ToList();
+        var assignmentEmailsToSend = source.TaskAssignees
+           .Where(a => a.UserId != actorUserId.Value &&
+                a.User.EmailConfirmed &&
+                !string.IsNullOrWhiteSpace(a.User.Email))
+           .Select(a => new
+           {
+                Email = a.User.Email!,
+                Subject = $"New task assignment: {copy.Title}",
+                HtmlBody = $"""
+                   <h2>New Task Assignment</h2>
+                   <p>You have been assigned to task <strong>{System.Net.WebUtility.HtmlEncode(copy.Title)}</strong>.</p>
+                   """
+           })
+           .ToList();
+
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+
+        foreach (var notification in notificationsToSend)
+            await notificationService.SendToUserAsync(notification);
+
+        foreach (var email in assignmentEmailsToSend)
+        {
+            try
+            {
+                await emailSender.SendAsync(email.Email, email.Subject, email.HtmlBody);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Failed to send assignment email for copied task {TaskId}.", copy.Id);
+            }
+        }
+
+        return copy.Id;
     }
 
     public async Task<TaskOperationResult> SetCustomFieldAsync(int taskId, int fieldId, string? value)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var task = await ActiveTasks(workspaceId).FirstOrDefaultAsync(t => t.Id == taskId);
-        var field = task is null ? null : await db.CustomFields.FirstOrDefaultAsync(f => f.Id == fieldId && f.ProjectId == task.ProjectId);
-        if (field is null) return TaskOperationResult.NotFound;
+
+        var field = task is null
+            ? null
+            : await db.CustomFields.FirstOrDefaultAsync(
+                f => f.Id == fieldId && f.ProjectId == task.ProjectId);
+
+        if (field is null)
+            return TaskOperationResult.NotFound;
+
         var normalized = value?.Trim();
-        if (field.IsRequired && string.IsNullOrWhiteSpace(normalized)) return TaskOperationResult.Invalid;
-        if (string.IsNullOrEmpty(normalized)) normalized = null;
-        if (normalized?.Length > 4000 || !IsValidCustomFieldValue(field.DataType, normalized)) return TaskOperationResult.Invalid;
-        var item = await db.TaskCustomFieldValues.FirstOrDefaultAsync(v => v.TaskId == taskId && v.CustomFieldId == fieldId);
-        if (item is null) db.TaskCustomFieldValues.Add(new TaskCustomFieldValue { TaskId = taskId, CustomFieldId = fieldId, Value = normalized }); else item.Value = normalized;
-        await db.SaveChangesAsync(); return TaskOperationResult.Success;
+
+        if (field.IsRequired && string.IsNullOrWhiteSpace(normalized))
+            return TaskOperationResult.Invalid;
+
+        if (string.IsNullOrEmpty(normalized))
+            normalized = null;
+
+        if (normalized?.Length > 4000 ||
+            !IsValidCustomFieldValue(field.DataType, normalized))
+        {
+            return TaskOperationResult.Invalid;
+        }
+
+        var item = await db.TaskCustomFieldValues
+            .FirstOrDefaultAsync(v => v.TaskId == taskId && v.CustomFieldId == fieldId);
+
+        var oldValue = item?.Value;
+
+        if (item is null)
+        {
+            db.TaskCustomFieldValues.Add(new TaskCustomFieldValue
+            {
+                TaskId = taskId,
+                CustomFieldId = fieldId,
+                Value = normalized
+            });
+        }
+        else
+        {
+            item.Value = normalized;
+        }
+
+        if (!string.Equals(oldValue, normalized, StringComparison.Ordinal))
+        {
+            await activityLog.QueueAsync(
+                workspaceId,
+                ActivityEntityType.Task,
+                taskId,
+                ActivityActionType.Updated,
+                $"Custom field '{field.Name}' was updated on a task.");
+        }
+
+        await db.SaveChangesAsync();
+        return TaskOperationResult.Success;
     }
 
     public async Task<bool> AddSubtaskAsync(int taskId, string title)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         if (!await ActiveTasks(workspaceId).AnyAsync(t => t.Id == taskId) ||
-            string.IsNullOrWhiteSpace(title) || title.Trim().Length > 200) return false;
-        var position = await db.SubTasks.Where(s => s.TaskId == taskId).Select(s => (int?)s.Position).MaxAsync() ?? -1;
-        db.SubTasks.Add(new SubTask { TaskId = taskId, Title = title.Trim(), Position = position + 1, CreatedAt = DateTime.UtcNow });
-        await db.SaveChangesAsync(); return true;
+            string.IsNullOrWhiteSpace(title) ||
+            title.Trim().Length > 200)
+        {
+            return false;
+        }
+
+        var position = await db.SubTasks
+            .Where(s => s.TaskId == taskId)
+            .Select(s => (int?)s.Position)
+            .MaxAsync() ?? -1;
+
+        var subtask = new SubTask
+        {
+            TaskId = taskId,
+            Title = title.Trim(),
+            Position = position + 1,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        db.SubTasks.Add(subtask);
+        await db.SaveChangesAsync();
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Subtask,
+            subtask.Id,
+            ActivityActionType.Created,
+            $"Subtask '{subtask.Title}' was added to task #{taskId}.");
+
+        await db.SaveChangesAsync();
+        return true;
     }
 
     public async Task<bool> UpdateSubtaskAsync(int taskId, int subtaskId, string title)
     {
-        if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 200) return false;
+        if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 200)
+        {
+            return false;
+        }
+
+        var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var subtasks = await QueryActiveSubtasksAsync();
-        var subtask = await subtasks.FirstOrDefaultAsync(s => s.Id == subtaskId && s.TaskId == taskId);
-        if (subtask is null) return false;
-        subtask.Title = title.Trim();
+        var subtask = await subtasks.FirstOrDefaultAsync(
+            s => s.Id == subtaskId && s.TaskId == taskId);
+
+        if (subtask is null)
+        {
+            return false;
+        }
+
+        var updatedTitle = title.Trim();
+        if (subtask.Title == updatedTitle)
+        {
+            return true;
+        }
+
+        subtask.Title = updatedTitle;
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Subtask,
+            subtask.Id,
+            ActivityActionType.Updated,
+            $"Subtask '{subtask.Title}' was updated in task #{taskId}.");
+
         await db.SaveChangesAsync();
         return true;
     }
 
     public async Task<bool> DeleteSubtaskAsync(int taskId, int subtaskId)
     {
+        var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var subtasks = await QueryActiveSubtasksAsync();
-        var subtask = await subtasks.FirstOrDefaultAsync(s => s.Id == subtaskId && s.TaskId == taskId);
-        if (subtask is null) return false;
+        var subtask = await subtasks.FirstOrDefaultAsync(
+            s => s.Id == subtaskId && s.TaskId == taskId);
+
+        if (subtask is null)
+        {
+            return false;
+        }
+
         var removedPosition = subtask.Position;
+        var removedTitle = subtask.Title;
+
         db.SubTasks.Remove(subtask);
-        var remaining = await subtasks.Where(s => s.TaskId == taskId && s.Position > removedPosition)
-            .OrderBy(s => s.Position).ToListAsync();
-        foreach (var item in remaining) item.Position--;
+
+        var remaining = await subtasks
+            .Where(s => s.TaskId == taskId && s.Position > removedPosition)
+            .OrderBy(s => s.Position)
+            .ToListAsync();
+
+        foreach (var item in remaining)
+        {
+            item.Position--;
+        }
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Subtask,
+            subtaskId,
+            ActivityActionType.Deleted,
+            $"Subtask '{removedTitle}' was deleted from task #{taskId}.");
+
         await db.SaveChangesAsync();
         return true;
     }
 
-    public async Task<bool> ReorderSubtaskAsync(int taskId, int subtaskId, int destinationPosition)
+    public async Task<bool> ReorderSubtaskAsync(
+        int taskId,
+        int subtaskId,
+        int destinationPosition)
     {
+        var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var activeSubtasks = await QueryActiveSubtasksAsync();
-        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-        var subtasks = await activeSubtasks.Where(s => s.TaskId == taskId).OrderBy(s => s.Position).ThenBy(s => s.Id).ToListAsync();
+
+        await using var transaction =
+            await db.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable);
+
+        var subtasks = await activeSubtasks
+            .Where(s => s.TaskId == taskId)
+            .OrderBy(s => s.Position)
+            .ThenBy(s => s.Id)
+            .ToListAsync();
+
         var subtask = subtasks.FirstOrDefault(s => s.Id == subtaskId);
-        if (subtask is null) return false;
+        if (subtask is null)
+        {
+            return false;
+        }
+
+        var oldPosition = subtask.Position;
+
         subtasks.Remove(subtask);
-        subtasks.Insert(Math.Clamp(destinationPosition, 0, subtasks.Count), subtask);
-        for (var index = 0; index < subtasks.Count; index++) subtasks[index].Position = index;
+        subtasks.Insert(
+            Math.Clamp(destinationPosition, 0, subtasks.Count),
+            subtask);
+
+        for (var index = 0; index < subtasks.Count; index++)
+        {
+            subtasks[index].Position = index;
+        }
+
+        if (subtask.Position != oldPosition)
+        {
+            await activityLog.QueueAsync(
+                workspaceId,
+                ActivityEntityType.Subtask,
+                subtask.Id,
+                ActivityActionType.Moved,
+                $"Subtask '{subtask.Title}' was reordered in task #{taskId}.");
+        }
+
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
         return true;
@@ -285,10 +864,25 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
 
     public async Task<int?> ToggleSubtaskAsync(int id, int taskId)
     {
+        var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var subtasks = await QueryActiveSubtasksAsync();
-        var item = await subtasks.FirstOrDefaultAsync(s => s.Id == id && s.TaskId == taskId);
-        if (item is null) return null;
+        var item = await subtasks.FirstOrDefaultAsync(
+            s => s.Id == id && s.TaskId == taskId);
+
+        if (item is null)
+        {
+            return null;
+        }
+
         item.IsCompleted = !item.IsCompleted;
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Subtask,
+            item.Id,
+            ActivityActionType.Updated,
+            $"Subtask '{item.Title}' was marked {(item.IsCompleted ? "complete" : "incomplete")} in task #{taskId}.");
+
         await db.SaveChangesAsync();
         return item.TaskId;
     }
@@ -303,50 +897,93 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var uploadedByUserId = await workspaceAccess.GetCurrentUserIdAsync();
-        if (uploadedByUserId is null || !await ActiveTasks(workspaceId).AnyAsync(t => t.Id == taskId))
+
+        if (uploadedByUserId is null ||
+            !await ActiveTasks(workspaceId).AnyAsync(t => t.Id == taskId))
             return TaskOperationResult.NotFound;
 
-        if (file is null || file.Length <= 0 || file.Length > MaxAttachmentSize()) return TaskOperationResult.Invalid;
+        if (file is null || file.Length <= 0 || file.Length > MaxAttachmentSize())
+            return TaskOperationResult.Invalid;
+
         var extension = Path.GetExtension(Path.GetFileName(file.FileName)).ToLowerInvariant();
-        if (!AllowedAttachmentExtensions().Contains(extension)) return TaskOperationResult.Invalid;
+        if (!AllowedAttachmentExtensions().Contains(extension))
+            return TaskOperationResult.Invalid;
 
         var originalName = Path.GetFileName(file.FileName);
-        if (string.IsNullOrWhiteSpace(originalName) || originalName.Length > 255) return TaskOperationResult.Invalid;
+        if (string.IsNullOrWhiteSpace(originalName) || originalName.Length > 255)
+            return TaskOperationResult.Invalid;
+
         var storedName = $"{Guid.NewGuid():N}{extension}";
         var storageRoot = GetAttachmentRoot();
         Directory.CreateDirectory(storageRoot);
         var path = ResolveAttachmentPath(storedName);
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
         try
         {
             await using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 await file.CopyToAsync(stream);
+
             var attachment = new Attachment
             {
-                TaskId = taskId, UploadedByUserId = uploadedByUserId.Value, FileName = originalName,
-                StoredFileName = storedName, StorageKey = storedName,
+                TaskId = taskId,
+                UploadedByUserId = uploadedByUserId.Value,
+                FileName = originalName,
+                StoredFileName = storedName,
+                StorageKey = storedName,
                 ContentType = string.IsNullOrWhiteSpace(file.ContentType) ? "application/octet-stream" : file.ContentType,
-                FileSize = file.Length, UploadedAt = DateTime.UtcNow
+                FileSize = file.Length,
+                UploadedAt = DateTime.UtcNow
             };
+
             db.Attachments.Add(attachment);
             await db.SaveChangesAsync();
+
+            await activityLog.QueueAsync(
+                workspaceId,
+                ActivityEntityType.Attachment,
+                attachment.Id,
+                ActivityActionType.Uploaded,
+                $"Attachment '{originalName}' was uploaded to task #{taskId}.");
+
+            await db.SaveChangesAsync();
+            await transaction.CommitAsync();
             return TaskOperationResult.Success;
         }
         catch
         {
+            await transaction.RollbackAsync();
             if (File.Exists(path)) File.Delete(path);
             throw;
         }
     }
 
-    public async Task<(Stream? Content, string ContentType, string FileName)> DownloadAttachmentAsync(int taskId, int attachmentId)
+    public async Task<(Stream? Content, string ContentType, string FileName)> DownloadAttachmentAsync(
+        int taskId, int attachmentId)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var attachments = AttachmentsForTasks(WorkspaceTasks(workspaceId));
-        var attachment = await attachments.AsNoTracking().FirstOrDefaultAsync(a => a.Id == attachmentId && a.TaskId == taskId);
-        if (attachment is null) return (null, "application/octet-stream", string.Empty);
+        var attachment = await attachments.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == attachmentId && a.TaskId == taskId);
+
+        if (attachment is null)
+            return (null, "application/octet-stream", string.Empty);
+
         var path = ResolveAttachmentPath(attachment.StorageKey);
-        if (!File.Exists(path)) return (null, "application/octet-stream", string.Empty);
-        return (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read),
+        if (!File.Exists(path))
+            return (null, "application/octet-stream", string.Empty);
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Attachment,
+            attachment.Id,
+            ActivityActionType.Downloaded,
+            $"Attachment '{attachment.FileName}' was downloaded from task #{taskId}.");
+
+        await db.SaveChangesAsync();
+
+        return (
+            new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read),
             string.IsNullOrWhiteSpace(attachment.ContentType) ? "application/octet-stream" : attachment.ContentType,
             Path.GetFileName(attachment.FileName));
     }
@@ -355,12 +992,28 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var attachments = AttachmentsForTasks(ActiveTasks(workspaceId));
-        var attachment = await attachments.FirstOrDefaultAsync(a => a.Id == attachmentId && a.TaskId == taskId);
-        if (attachment is null) return false;
+        var attachment = await attachments.FirstOrDefaultAsync(
+            a => a.Id == attachmentId && a.TaskId == taskId);
+
+        if (attachment is null)
+            return false;
+
         var path = ResolveAttachmentPath(attachment.StorageKey);
+        var fileName = attachment.FileName;
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Attachment,
+            attachment.Id,
+            ActivityActionType.Removed,
+            $"Attachment '{fileName}' was removed from task #{taskId}.");
+
         db.Attachments.Remove(attachment);
         await db.SaveChangesAsync();
-        if (File.Exists(path)) File.Delete(path);
+
+        if (File.Exists(path))
+            File.Delete(path);
+
         return true;
     }
 
@@ -399,12 +1052,37 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var userId = await workspaceAccess.GetCurrentUserIdAsync();
-        if (userId is null || !await ActiveTasks(workspaceId).AnyAsync(t => t.Id == taskId))
+
+        if (userId is null ||
+            !await ActiveTasks(workspaceId).AnyAsync(t => t.Id == taskId))
             return TaskOperationResult.NotFound;
+
         if (string.IsNullOrWhiteSpace(content) || content.Trim().Length > 4000)
             return TaskOperationResult.Invalid;
-        db.Comments.Add(new Comments { TaskId = taskId, UserId = userId.Value, Content = content.Trim(), CreatedAt = DateTime.UtcNow });
-        await db.SaveChangesAsync(); return TaskOperationResult.Success;
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+
+        var comment = new Comments
+        {
+            TaskId = taskId,
+            UserId = userId.Value,
+            Content = content.Trim(),
+            CreatedAt = DateTime.UtcNow
+        };
+
+        db.Comments.Add(comment);
+        await db.SaveChangesAsync();
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Comment,
+            comment.Id,
+            ActivityActionType.Added,
+            $"A comment was added to task #{taskId}.");
+
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return TaskOperationResult.Success;
     }
 
     public async Task<TaskListData?> GetListAsync(string? search, int? projectId, int? assigneeId, int? priority, int? status, int? labelId, DateTime? dueBefore, bool archived = false)
@@ -440,24 +1118,55 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var actorUserId = await workspaceAccess.GetCurrentUserIdAsync();
         if (actorUserId is null) return false;
-        var task = await ActiveTasks(workspaceId).FirstOrDefaultAsync(t => t.Id == taskId && t.ProjectId == projectId);
+        var task = await ActiveTasks(workspaceId)
+            .Include(t => t.TaskAssignees)
+            .FirstOrDefaultAsync(t => t.Id == taskId && t.ProjectId == projectId);
         if (task is null) return false;
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
         var columnId = task.BoardColumnId;
         task.IsArchived = true;
         task.ArchivedAt = DateTime.UtcNow;
         task.ArchivedByUserId = actorUserId;
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Task,
+            task.Id,
+            ActivityActionType.Archived,
+            $"Task '{task.Title}' was archived.");
+
+        var notificationsToSend = task.TaskAssignees
+            .Select(a => a.UserId)
+            .Where(userId => userId != actorUserId.Value)
+            .Distinct()
+            .Select(userId => notificationService.Create(
+                userId,
+                workspaceId,
+                "Task archived",
+                $"Task '{task.Title}' was archived.",
+                "TaskArchived",
+                $"/Task/Details/{task.Id}"))
+            .ToList();
+
         await db.SaveChangesAsync();
         SetTaskPositions(await ActiveTasksInColumnAsync(workspaceId, columnId, task.Id));
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
+
+        foreach (var notification in notificationsToSend)
+            await notificationService.SendToUserAsync(notification);
+
         return true;
     }
 
     public async Task<TaskOperationResult> RestoreAsync(int taskId, int projectId)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
-        var task = await WorkspaceTasks(workspaceId).Include(t => t.projects).Include(t => t.BoardColumn).ThenInclude(c => c.Board)
+        var actorUserId = await workspaceAccess.GetCurrentUserIdAsync();
+        var task = await WorkspaceTasks(workspaceId)
+            .Include(t => t.projects)
+            .Include(t => t.BoardColumn).ThenInclude(c => c.Board)
+            .Include(t => t.TaskAssignees)
             .FirstOrDefaultAsync(t => t.Id == taskId && t.ProjectId == projectId);
         if (task is null) return TaskOperationResult.NotFound;
         if (!task.IsArchived || task.projects.IsArchived || task.BoardColumn.IsArchived || task.BoardColumn.Board.IsArchived)
@@ -470,8 +1179,33 @@ public sealed class TaskBL(WorkFlowContext db, IWebHostEnvironment environment, 
         task.ArchivedByUserId = null;
         columnTasks.Insert(insertAt, task);
         SetTaskPositions(columnTasks);
+
+        await activityLog.QueueAsync(
+            workspaceId,
+            ActivityEntityType.Task,
+            task.Id,
+            ActivityActionType.Restored,
+            $"Task '{task.Title}' was restored.");
+
+        var notificationsToSend = task.TaskAssignees
+            .Select(a => a.UserId)
+            .Where(userId => actorUserId is null || userId != actorUserId.Value)
+            .Distinct()
+            .Select(userId => notificationService.Create(
+                userId,
+                workspaceId,
+                "Task restored",
+                $"Task '{task.Title}' was restored.",
+                "TaskRestored",
+                $"/Task/Details/{task.Id}"))
+            .ToList();
+
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
+
+        foreach (var notification in notificationsToSend)
+            await notificationService.SendToUserAsync(notification);
+
         return TaskOperationResult.Success;
     }
 

@@ -108,6 +108,10 @@ namespace TaskFlow_Project_Managment_System
 
             builder.Services.AddHttpContextAccessor();
             builder.Services.AddScoped<WorkspaceAccessService>();
+            builder.Services.AddScoped<ActivityLogService>();
+            builder.Services.AddScoped<NotificationService>();
+            builder.Services.AddHostedService<DueDateReminderBackgroundService>();
+            builder.Services.AddHostedService<NotificationDigestBackgroundService>();
             builder.Services.AddScoped<WorkspaceInvitationService>();
 
             builder.Services.AddScoped<ProjectBL>();
