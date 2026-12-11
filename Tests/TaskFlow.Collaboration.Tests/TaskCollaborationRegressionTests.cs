@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.RegularExpressions;
+using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow.Collaboration.Tests;
 
@@ -9,6 +10,7 @@ public sealed class TaskCollaborationRegressionTests
     public async Task ExistingTaskEditPreservesDiscussionAndOtherTaskViewsLoad()
     {
         await using var fixture = await CollaborationFixture.CreateAsync();
+        await fixture.AssignRoleAsync(2, SystemRoles.Admin); // Editing a task needs Admin or the workspace Owner.
         // The edit form carries a concurrency token; post it back the way a browser would.
         using var form = await fixture.SendAsync("/Task/Edit/1");
         var concurrencyToken = Regex.Match(await form.Content.ReadAsStringAsync(),

@@ -179,6 +179,7 @@ public class AttachmentTests
         Assert.True(await db.Attachments.AnyAsync());
 
         await File.WriteAllTextAsync(path, "restore synthetic test file");
+        await fixture.AssignRoleAsync(2, SystemRoles.Admin); // Deleting a task needs Admin or the workspace Owner.
         using var removed = await fixture.PostAsync("/Task/Delete/1", []);
         Assert.Equal(HttpStatusCode.Redirect, removed.StatusCode);
         Assert.False(await db.Attachments.AnyAsync());

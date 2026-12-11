@@ -25,7 +25,7 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
             return;
         }
 
-        if (await workspaceAccess.GetSelectedWorkspaceIdAsync() is not int workspaceId)
+        if (await workspaceAccess.GetSelectedWorkspaceIdAsync() is null)
         {
             context.Result = isMove ? MoveUnavailable() : RedirectToAction("Index", "WorkSpace");
             return;
@@ -33,9 +33,8 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
 
         // [Authorize(Roles = AdminOrOwner)] lets any Owner through, but Owner only means "owns some
         // workspace". Management actions also require owning the selected one (or being Admin).
-        var managing = context.ActionDescriptor.EndpointMetadata.OfType<AuthorizeAttribute>()
-            .Any(attribute => attribute.Roles == SystemRoles.AdminOrOwner);
-        if (managing && !await CanManageAsync(workspaceId))
+        if (WorkspaceAccessService.RequiresManager(context.ActionDescriptor) &&
+            !await workspaceAccess.CanManageSelectedWorkspaceAsync())
         {
             context.Result = Forbid();
             return;
@@ -44,18 +43,12 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
         await next();
     }
 
-    // Admin anywhere; Owner only in a workspace they own. Everyone else can view and move tasks.
-    private async Task<bool> CanManageAsync(int workspaceId) =>
-        (User.IsInRole(SystemRoles.Admin) || User.IsInRole(SystemRoles.Owner)) &&
-        await workspaceAccess.GetAccessAsync(workspaceId) is { IsOwnerOrAdmin: true };
-
     [HttpGet]
     public async Task<IActionResult> Index(int? projectId, int? boardId)
     {
         var page = await kanbanBL.GetBoardAsync(projectId, boardId);
         if (page is null) return NotFound();
-        ViewBag.CanManage = await workspaceAccess.GetSelectedWorkspaceIdAsync() is int workspaceId &&
-            await CanManageAsync(workspaceId);
+        ViewBag.CanManage = await workspaceAccess.CanManageSelectedWorkspaceAsync();
         ViewBag.Projects = page.Projects;
         if (page.Board is not null) ViewBag.Board = page.Board;
         if (page.Project is not null) ViewBag.ProjectId = page.Project.Id;

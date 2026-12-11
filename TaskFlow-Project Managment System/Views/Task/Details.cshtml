@@ -1,8 +1,12 @@
 @model TaskFlow_Project_Managment_System.Models.Entities.AllTask
 @using TaskFlow_Project_Managment_System.Models.Entities
 @using TaskFlow_Project_Managment_System.Models.Enums
+@inject TaskFlow_Project_Managment_System.Services.WorkspaceAccessService WorkspaceAccess
 @{
     ViewData["Title"] = Model.Title;
+    // Admin, or Owner of this workspace: full access. Users can view, comment, upload, and add/edit checklist items.
+    var canManage = await WorkspaceAccess.CanManageSelectedWorkspaceAsync();
+    var currentUserId = await WorkspaceAccess.GetCurrentUserIdAsync();
     var projects = ViewBag.Projects as IEnumerable<TaskFlow_Project_Managment_System.Models.Project> ?? Enumerable.Empty<TaskFlow_Project_Managment_System.Models.Project>();
     var destinationColumns = ViewBag.DestinationColumns as IEnumerable<BoardColumn> ?? Enumerable.Empty<BoardColumn>();
     var discussion = ViewBag.Discussion as TaskDiscussionViewModel;
@@ -20,17 +24,23 @@
             <p class="tf-page-subtitle">@Model.projects.Name · @Model.BoardColumn.Title · @Model.Priority @(Model.IsArchived ? "· Archived" : "")</p>
         </div>
         <div class="d-flex gap-2 align-items-start">
-            @if (Model.IsArchived)
+            @if (Model.IsArchived && canManage)
             {
                 <form asp-action="Restore" method="post"><input type="hidden" name="id" value="@Model.Id"/><input type="hidden" name="projectId" value="@Model.ProjectId"/><button class="btn tf-btn-primary">Restore task</button></form>
             }
-            else
+            else if (!Model.IsArchived)
             {
-                <a asp-action="Edit" asp-route-id="@Model.Id" class="btn tf-btn-outline">Edit</a>
-                <form asp-action="Archive" method="post"><input type="hidden" name="id" value="@Model.Id"/><input type="hidden" name="projectId" value="@Model.ProjectId"/><button class="btn tf-btn-outline">Archive</button></form>
+                if (canManage)
+                {
+                    <a asp-action="Edit" asp-route-id="@Model.Id" class="btn tf-btn-outline">Edit</a>
+                    <form asp-action="Archive" method="post"><input type="hidden" name="id" value="@Model.Id"/><input type="hidden" name="projectId" value="@Model.ProjectId"/><button class="btn tf-btn-outline">Archive</button></form>
+                }
                 <a asp-controller="Kanban" asp-action="Index" asp-route-projectId="@Model.ProjectId" class="btn tf-btn-outline">Open board</a>
             }
-            <form asp-action="Delete" method="post" onsubmit="return confirm('Permanently delete this task?')"><input type="hidden" name="id" value="@Model.Id"/><button class="btn btn-outline-danger">Delete</button></form>
+            @if (canManage)
+            {
+                <form asp-action="Delete" method="post" onsubmit="return confirm('Permanently delete this task?')"><input type="hidden" name="id" value="@Model.Id"/><button class="btn btn-outline-danger">Delete</button></form>
+            }
         </div>
     </div>
     <section class="tf-card p-4 mb-3">
@@ -45,6 +55,8 @@
     </section>
     @if (!Model.IsArchived)
     {
+        if (canManage)
+        {
         <section class="tf-card p-4 mb-3">
             <h2 class="h5">Copy or move to another project</h2>
             <div class="row g-3">
@@ -61,6 +73,7 @@
                 }
             </div>
         </section>
+        }
         <section class="tf-card p-4 mb-3">
             <h2 class="h5">Checklist (@Model.subtasks.Count(s => s.IsCompleted)/@Model.subtasks.Count)</h2>
             @for (var index = 0; index < Model.subtasks.Count; index++)
@@ -71,7 +84,10 @@
                     <form asp-action="UpdateSubtask" method="post" class="d-flex gap-2 flex-grow-1"><input type="hidden" name="taskId" value="@Model.Id"/><input type="hidden" name="subtaskId" value="@subtask.Id"/><input name="title" value="@subtask.Title" required maxlength="200" class="form-control tf-form-control" aria-label="Checklist item title"/><button class="btn btn-sm tf-btn-outline">Save</button></form>
                     <form asp-action="ReorderSubtask" method="post"><input type="hidden" name="taskId" value="@Model.Id"/><input type="hidden" name="subtaskId" value="@subtask.Id"/><input type="hidden" name="destinationPosition" value="@(Math.Max(0,index-1))"/><button class="btn btn-sm tf-btn-outline" aria-label="Move @subtask.Title up" disabled="@(index == 0)">↑</button></form>
                     <form asp-action="ReorderSubtask" method="post"><input type="hidden" name="taskId" value="@Model.Id"/><input type="hidden" name="subtaskId" value="@subtask.Id"/><input type="hidden" name="destinationPosition" value="@(Math.Min(Model.subtasks.Count-1,index+1))"/><button class="btn btn-sm tf-btn-outline" aria-label="Move @subtask.Title down" disabled="@(index == Model.subtasks.Count-1)">↓</button></form>
-                    <form asp-action="DeleteSubtask" method="post"><input type="hidden" name="taskId" value="@Model.Id"/><input type="hidden" name="subtaskId" value="@subtask.Id"/><button class="btn btn-sm btn-outline-danger">Delete</button></form>
+                    @if (canManage)
+                    {
+                        <form asp-action="DeleteSubtask" method="post"><input type="hidden" name="taskId" value="@Model.Id"/><input type="hidden" name="subtaskId" value="@subtask.Id"/><button class="btn btn-sm btn-outline-danger">Delete</button></form>
+                    }
                 </div>
             }
             <form asp-action="AddSubtask" method="post" class="d-flex gap-2"><input type="hidden" name="taskId" value="@Model.Id"/><input name="title" required maxlength="200" class="form-control tf-form-control" aria-label="New checklist item" placeholder="Add checklist item"/><button class="btn tf-btn-outline">Add</button></form>
@@ -80,7 +96,7 @@
             <h2 class="h5">Attachments</h2>
             @foreach (var attachment in Model.Attachments.OrderByDescending(a => a.UploadedAt))
             {
-                <div class="d-flex justify-content-between align-items-center border-bottom py-2"><div><a asp-action="DownloadAttachment" asp-route-taskId="@Model.Id" asp-route-attachmentId="@attachment.Id">@attachment.FileName</a><small class="d-block tf-muted">@((attachment.FileSize / 1024d).ToString("N0")) KB · @attachment.UploadedAt.ToLocalTime().ToString("g") · @attachment.UploadedByUser.FullName</small></div><form asp-action="DeleteAttachment" method="post" onsubmit="return confirm('Delete this attachment?')"><input type="hidden" name="taskId" value="@Model.Id"/><input type="hidden" name="attachmentId" value="@attachment.Id"/><button class="btn btn-sm btn-outline-danger">Delete</button></form></div>
+                <div class="d-flex justify-content-between align-items-center border-bottom py-2"><div><a asp-action="DownloadAttachment" asp-route-taskId="@Model.Id" asp-route-attachmentId="@attachment.Id">@attachment.FileName</a><small class="d-block tf-muted">@((attachment.FileSize / 1024d).ToString("N0")) KB · @attachment.UploadedAt.ToLocalTime().ToString("g") · @attachment.UploadedByUser.FullName</small></div>@if (canManage || attachment.UploadedByUserId == currentUserId){<form asp-action="DeleteAttachment" method="post" onsubmit="return confirm('Delete this attachment?')"><input type="hidden" name="taskId" value="@Model.Id"/><input type="hidden" name="attachmentId" value="@attachment.Id"/><button class="btn btn-sm btn-outline-danger">Delete</button></form>}</div>
             }
             <form asp-action="UploadAttachment" method="post" enctype="multipart/form-data" class="row g-2 mt-2"><input type="hidden" name="taskId" value="@Model.Id"/>@Html.AntiForgeryToken()<div class="col-md-9"><input type="file" name="file" class="form-control tf-form-control" required/></div><div class="col-md-3"><button class="btn tf-btn-outline">Upload attachment</button></div></form>
         </section>
@@ -97,6 +113,13 @@
                     .FirstOrDefault(v => v.CustomFieldId == field.Id)?.Value;
 
                 <div class="col-md-6">
+                    @if (!canManage)
+                    {
+                        <strong>@field.Name</strong>
+                        <div>@(string.IsNullOrEmpty(value) ? "Not set" : field.DataType == CustomFieldType.Checkbox ? (value == "true" ? "Yes" : "No") : value)</div>
+                    }
+                    else
+                    {
                     <form asp-action="SetCustomField" method="post">
                         <input type="hidden" name="taskId" value="@Model.Id" />
                         <input type="hidden" name="fieldId" value="@field.Id" />
@@ -169,6 +192,7 @@
                             Save
                         </button>
                     </form>
+                    }
                 </div>
             }
         </div>

@@ -72,6 +72,24 @@ public sealed class WorkspaceAccessService(
         return db.WorkSpaces.Where(workspace => workspace.OwnerId == user.Id);
     }
 
+    /// <summary>
+    /// Full-access rule for workspace content: the Admin role anywhere, or the Owner role in a workspace the user
+    /// owns. The Owner role alone only means "owns some workspace", so ownership of the selected one is checked too.
+    /// </summary>
+    public async Task<bool> CanManageSelectedWorkspaceAsync()
+    {
+        var principal = httpContextAccessor.HttpContext?.User;
+        if (principal is null || !(principal.IsInRole(SystemRoles.Admin) || principal.IsInRole(SystemRoles.Owner)))
+            return false;
+        return await GetSelectedWorkspaceIdAsync() is int workspaceId &&
+               await GetAccessAsync(workspaceId) is { IsOwnerOrAdmin: true };
+    }
+
+    /// <summary>True for actions marked [Authorize(Roles = SystemRoles.AdminOrOwner)].</summary>
+    public static bool RequiresManager(Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor action) =>
+        action.EndpointMetadata.OfType<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+            .Any(attribute => attribute.Roles == SystemRoles.AdminOrOwner);
+
     public async Task<WorkspaceAccess?> GetAccessAsync(int workspaceId)
     {
         var user = await GetCurrentUserAsync();
