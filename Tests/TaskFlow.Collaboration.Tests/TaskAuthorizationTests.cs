@@ -141,23 +141,64 @@ public sealed class TaskAuthorizationTests
     }
 
     [Fact]
-    public async Task TaskListHidesCreateAndRestoreFromUsers()
+    public async Task TaskListHidesCreateAndArchivedTasksFromUsers()
     {
         await using var fixture = await CollaborationFixture.CreateAsync();
         await fixture.AssignRoleAsync(2, SystemRoles.User);
 
         using var list = await fixture.SendAsync("/Tasks");
-        Assert.DoesNotContain("href=\"/Task/Create\"", await list.Content.ReadAsStringAsync());
+        var listHtml = await list.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("href=\"/Task/Create\"", listHtml);
+        Assert.DoesNotContain("href=\"/Tasks/Archived\"", listHtml);
+        Assert.DoesNotContain("Archived fixture", listHtml);
         using var archived = await fixture.SendAsync("/Tasks/Archived");
-        var archivedHtml = await archived.Content.ReadAsStringAsync();
-        Assert.Contains("Archived fixture", archivedHtml);
-        Assert.DoesNotContain("action=\"/Task/Restore\"", archivedHtml);
+        Assert.Equal(HttpStatusCode.Forbidden, archived.StatusCode);
 
         var selection = await fixture.IssueWorkspaceCookieAsync(10, 1);
         using var ownerList = await fixture.SendAsync("/Tasks", 1, null, selection);
-        Assert.Contains("href=\"/Task/Create\"", await ownerList.Content.ReadAsStringAsync());
+        var ownerListHtml = await ownerList.Content.ReadAsStringAsync();
+        Assert.Contains("href=\"/Task/Create\"", ownerListHtml);
+        Assert.Contains("href=\"/Tasks/Archived\"", ownerListHtml);
         using var ownerArchived = await fixture.SendAsync("/Tasks/Archived", 1, null, selection);
-        Assert.Contains("action=\"/Task/Restore\"", await ownerArchived.Content.ReadAsStringAsync());
+        var ownerArchivedHtml = await ownerArchived.Content.ReadAsStringAsync();
+        Assert.Contains("Archived fixture", ownerArchivedHtml);
+        Assert.Contains("action=\"/Task/Restore\"", ownerArchivedHtml);
+    }
+
+    [Fact]
+    public async Task UsersCannotOpenArchivedTasksOrTheirAttachments()
+    {
+        await using var fixture = await CollaborationFixture.CreateAsync();
+        await fixture.AssignRoleAsync(2, SystemRoles.User);
+        var selection = await fixture.IssueWorkspaceCookieAsync(10, 1);
+
+        // User 2 uploads to the active task 1; then the owner archives it.
+        using var upload = new MultipartFormDataContent { { new StringContent("1"), "taskId" } };
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes("Meeting minutes"));
+        file.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
+        upload.Add(file, "file", "notes.txt");
+        using var uploaded = await fixture.UploadAsync(upload);
+        Assert.Equal(HttpStatusCode.Redirect, uploaded.StatusCode);
+        using var archive = await fixture.PostAsync("/Task/Archive", new() { ["id"] = "1", ["projectId"] = "10" },
+            1, "/WorkSpace/Details/10", selectedWorkspaceId: 10);
+        Assert.Equal(HttpStatusCode.Redirect, archive.StatusCode);
+
+        await using var scope = fixture.App.Services.CreateAsyncScope();
+        var attachmentId = (await scope.ServiceProvider.GetRequiredService<WorkFlowContext>().Attachments.SingleAsync()).Id;
+        var download = $"/Task/DownloadAttachment?taskId=1&attachmentId={attachmentId}";
+
+        foreach (var path in new[] { "/Task/Details/1", "/Task/Details/2", download })
+        {
+            using var response = await fixture.SendAsync(path);
+            Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{path} returned {(int)response.StatusCode}.");
+        }
+
+        using var ownerDetails = await fixture.SendAsync("/Task/Details/1", 1, null, selection);
+        Assert.Equal(HttpStatusCode.OK, ownerDetails.StatusCode);
+        Assert.Contains("Restore task", await ownerDetails.Content.ReadAsStringAsync());
+        using var ownerDownload = await fixture.SendAsync(download, 1, null, selection);
+        Assert.Equal(HttpStatusCode.OK, ownerDownload.StatusCode);
+        Assert.Equal("Meeting minutes", await ownerDownload.Content.ReadAsStringAsync());
     }
 
     [Fact]

@@ -28,9 +28,12 @@ public class TasksController(TaskBL taskBL, WorkspaceAccessService workspaceAcce
     }
 
     [HttpGet]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> Archived(int? workspaceId)
     {
         if (await CheckWorkspaceAsync(workspaceId) is { } denial) return denial;
+        // The Owner role alone means "owns some workspace"; archived tasks need ownership of this one (or Admin).
+        if (!await workspaceAccess.CanManageSelectedWorkspaceAsync()) return Forbid();
         var data = await taskBL.GetListAsync(null, null, null, null, null, null, null, archived: true);
         if (data is null) return NotFound();
         ViewBag.Archived = true;

@@ -1027,10 +1027,10 @@ public class TaskBL(
     }
 
     public async Task<(bool Found, Stream? Content, string ContentType, string FileName)> DownloadAttachmentAsync(
-        int taskId, int attachmentId)
+        int taskId, int attachmentId, bool includeArchived = true)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
-        var attachments = AttachmentsForTasks(WorkspaceTasks(workspaceId));
+        var attachments = AttachmentsForTasks(includeArchived ? WorkspaceTasks(workspaceId) : ActiveTasks(workspaceId));
         var attachment = await attachments.AsNoTracking()
             .FirstOrDefaultAsync(a => a.Id == attachmentId && a.TaskId == taskId);
         if (attachment is null) return (false, null, string.Empty, string.Empty);

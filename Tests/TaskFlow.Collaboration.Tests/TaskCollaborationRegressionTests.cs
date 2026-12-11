@@ -40,7 +40,8 @@ public sealed class TaskCollaborationRegressionTests
     public async Task ArchivedDetailsStayReadOnlyAndWorkspaceSelectionRemainsScoped()
     {
         await using var fixture = await CollaborationFixture.CreateAsync();
-        using var details = await fixture.SendAsync("/Task/Details/2");
+        await fixture.AssignRoleAsync(3, SystemRoles.Admin); // Only Admin and the workspace Owner can open archived tasks.
+        using var details = await fixture.SendAsync("/Task/Details/2", userId: 3);
         var html = await details.Content.ReadAsStringAsync();
         Assert.Contains("Archived fixture", html);
         Assert.DoesNotContain("/Task/AddComment", html);

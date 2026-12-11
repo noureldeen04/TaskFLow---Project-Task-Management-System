@@ -127,7 +127,8 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     [HttpGet]
     public async Task<IActionResult> Details(int id)
     {
-        var page = await taskBL.GetDetailsPageAsync(id, includeArchived: true);
+        // Only Admin and the workspace Owner can open archived tasks; for Users they don't exist (404).
+        var page = await taskBL.GetDetailsPageAsync(id, includeArchived: await workspaceAccess.CanManageSelectedWorkspaceAsync());
         if (page.Task is null) return NotFound();
         ViewBag.Projects = page.Projects;
         ViewBag.DestinationColumns = page.DestinationColumns;
@@ -253,7 +254,8 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     [HttpGet]
     public async Task<IActionResult> DownloadAttachment(int taskId, int attachmentId)
     {
-        var download = await taskBL.DownloadAttachmentAsync(taskId, attachmentId);
+        var download = await taskBL.DownloadAttachmentAsync(taskId, attachmentId,
+            includeArchived: await workspaceAccess.CanManageSelectedWorkspaceAsync());
         if (!download.Found) return NotFound();
         if (download.Content is null)
         {
