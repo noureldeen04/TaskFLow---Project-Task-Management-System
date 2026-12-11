@@ -65,12 +65,32 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
             if (!ModelState.IsValid) return View(model);
 
+            // Check if a Team with the same name already exists
+            // inside the same Workspace.
+
+            var teamName = model.Name.Trim();
+
+            var teamExists = await _context.Teams.AnyAsync(team =>
+                team.WorkspaceId == workspace.Id &&
+                team.Name == teamName);
+
+            if (teamExists)
+            {
+                ModelState.AddModelError(
+                    nameof(model.Name),
+                    "A team with this name already exists in this workspace.");
+
+                return View(model);
+            }
+
             var team = new Team
             {
-                Name = model.Name.Trim(),
+                Name = teamName,
+
                 Description = string.IsNullOrWhiteSpace(model.Description)
                     ? null
                     : model.Description.Trim(),
+
                 WorkspaceId = workspace.Id,
                 Workspace = workspace
             };
@@ -144,7 +164,29 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
             if (!ModelState.IsValid) return View(model);
 
-            team.Name = model.Name.Trim();
+            var teamName = model.Name.Trim();
+
+            // Check for another Team with the same name
+            // in the same Workspace, excluding the current Team.
+
+            var teamExists = await _context.Teams.AnyAsync(existingTeam =>
+                existingTeam.WorkspaceId == team.WorkspaceId &&
+                existingTeam.Id != team.Id &&
+                existingTeam.Name == teamName);
+
+            if (teamExists)
+            {
+                ModelState.AddModelError(
+                    nameof(model.Name),
+                    "A team with this name already exists in this workspace.");
+
+                model.WorkspaceId = team.WorkspaceId;
+
+                return View(model);
+            }
+
+            team.Name = teamName;
+
             team.Description = string.IsNullOrWhiteSpace(model.Description)
                 ? null
                 : model.Description.Trim();
@@ -196,6 +238,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 description: $"Team '{teamName}' was deleted."));
 
             _context.Teams.Remove(team);
+
             await _context.SaveChangesAsync();
 
             return RedirectToAction(
@@ -206,7 +249,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AddMember(AddTeamMemberViewModel model)
+        public async Task<IActionResult> AddMember(
+            AddTeamMemberViewModel model)
         {
             await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
             var currentUser = await _workspaceAccess.GetCurrentUserAsync();
@@ -300,7 +344,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> RemoveMember(int teamId, int userId)
+        public async Task<IActionResult> RemoveMember(
+            int teamId, int userId)
         {
             var currentUser = await _workspaceAccess.GetCurrentUserAsync();
             if (currentUser is null)

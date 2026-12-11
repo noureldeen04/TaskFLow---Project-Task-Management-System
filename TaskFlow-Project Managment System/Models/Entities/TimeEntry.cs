@@ -1,4 +1,5 @@
-﻿namespace TaskFlow_Project_Managment_System.Models.Entities
+
+namespace TaskFlow_Project_Managment_System.Models.Entities
 {
     public class TimeEntry
     {
@@ -13,12 +14,10 @@
         public User User { get; set; } = null!;
 
         public DateTime StartTime { get; set; }
-
         public DateTime? EndTime { get; set; }
 
         public string? Description { get; set; }
 
         public bool IsManualEntry { get; set; } = false;
-
     }
 }

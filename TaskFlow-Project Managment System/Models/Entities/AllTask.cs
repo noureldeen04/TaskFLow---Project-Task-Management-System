@@ -24,16 +24,11 @@ namespace TaskFlow_Project_Managment_System.Models.Entities
         //public int? TaskAssignee { get; set; }//FK From User
 
         public Taskpriority Priority { get; set; }
-
-
         public decimal? EstimatedTime { get; set; }
-
         public DateTime? DueDate { get; set; } // Optional: not every task has a deadline.
-
         public ICollection<TaskAssignee> TaskAssignees { get; set; } = new List<TaskAssignee>();
-
+        public ICollection<TimeEntry> TimeEntries { get; set; }= new List<TimeEntry>();
         public ICollection<SubTask> subtasks { get; set; } = new List<SubTask>();
-
         public ICollection<TaskLabel> TaskLabels { get; set; } = new List<TaskLabel>();//just junction configuration
         public ICollection<TaskCustomFieldValue> customFieldValues { get; set; } = new List<TaskCustomFieldValue>();
         public ICollection<Comments> comments { get; set; } = new List<Comments>();
@@ -45,8 +40,6 @@ namespace TaskFlow_Project_Managment_System.Models.Entities
         public bool IsArchived { get; set; } = false;
         public DateTime? ArchivedAt { get; set; }
         public int? ArchivedByUserId { get; set; }
-
-        public ICollection<TimeEntry> TimeEntries { get; set; }= new List<TimeEntry>();
 
 
     }

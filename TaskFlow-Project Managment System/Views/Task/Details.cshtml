@@ -1,5 +1,6 @@
 @model TaskFlow_Project_Managment_System.Models.Entities.AllTask
 @using TaskFlow_Project_Managment_System.Models.Entities
+@using TaskFlow_Project_Managment_System.Models.Enums
 @{
     ViewData["Title"] = Model.Title;
     var projects = ViewBag.Projects as IEnumerable<TaskFlow_Project_Managment_System.Models.Project> ?? Enumerable.Empty<TaskFlow_Project_Managment_System.Models.Project>();
@@ -83,10 +84,97 @@
             }
             <form asp-action="UploadAttachment" method="post" enctype="multipart/form-data" class="row g-2 mt-2"><input type="hidden" name="taskId" value="@Model.Id"/>@Html.AntiForgeryToken()<div class="col-md-9"><input type="file" name="file" class="form-control tf-form-control" required/></div><div class="col-md-3"><button class="btn tf-btn-outline">Upload attachment</button></div></form>
         </section>
-        @if (Model.projects.CustomFields.Any())
-        {
-            <section class="tf-card p-4 mb-3"><h2 class="h5">Custom fields</h2><div class="row g-3">@foreach (var field in Model.projects.CustomFields){var value = Model.customFieldValues.FirstOrDefault(v => v.CustomFieldId == field.Id)?.Value;<div class="col-md-6"><form asp-action="SetCustomField" method="post"><input type="hidden" name="taskId" value="@Model.Id"/><input type="hidden" name="fieldId" value="@field.Id"/><label class="form-label" for="field-@field.Id">@field.Name @(field.IsRequired ? "*" : "")</label><div class="input-group"><input id="field-@field.Id" name="value" value="@value" class="form-control tf-form-control" maxlength="4000" required="@field.IsRequired"/><button class="btn tf-btn-outline">Save</button></div></form></div>}</div></section>
-        }
+       
+@if (Model.projects.CustomFields.Any())
+{
+    <section class="tf-card p-4 mb-3">
+        <h2 class="h5">Custom fields</h2>
+
+        <div class="row g-3">
+            @foreach (var field in Model.projects.CustomFields)
+            {
+                var value = Model.customFieldValues
+                    .FirstOrDefault(v => v.CustomFieldId == field.Id)?.Value;
+
+                <div class="col-md-6">
+                    <form asp-action="SetCustomField" method="post">
+                        <input type="hidden" name="taskId" value="@Model.Id" />
+                        <input type="hidden" name="fieldId" value="@field.Id" />
+
+                        <label class="form-label" for="field-@field.Id">
+                            @field.Name @(field.IsRequired ? "*" : "")
+                        </label>
+
+                        @switch (field.DataType)
+                        {
+                            case CustomFieldType.Text:
+                                <input id="field-@field.Id"
+                                       name="value"
+                                       type="text"
+                                       value="@value"
+                                       class="form-control tf-form-control"
+                                       maxlength="4000"
+                                       required="@field.IsRequired" />
+                                break;
+
+                            case CustomFieldType.Number:
+                                <input id="field-@field.Id"
+                                       name="value"
+                                       type="number"
+                                       step="any"
+                                       value="@value"
+                                       class="form-control tf-form-control"
+                                       required="@field.IsRequired" />
+                                break;
+
+                            case CustomFieldType.Date:
+                                <input id="field-@field.Id"
+                                       name="value"
+                                       type="date"
+                                       value="@value"
+                                       class="form-control tf-form-control"
+                                       required="@field.IsRequired" />
+                                break;
+
+                            case CustomFieldType.Checkbox:
+                                <div class="form-check">
+                                    <input id="field-@field.Id"
+                                           name="value"
+                                           type="checkbox"
+                                           value="true"
+                                           class="form-check-input"
+                                           checked="@(value == "true")" />
+                                    <label class="form-check-label" for="field-@field.Id">
+                                        Yes
+                                    </label>
+                                </div>
+                                break;
+
+                            case CustomFieldType.Dropdown:
+                                <input id="field-@field.Id"
+                                       name="value"
+                                       type="text"
+                                       value="@value"
+                                       class="form-control tf-form-control"
+                                       maxlength="4000"
+                                       required="@field.IsRequired"
+                                       placeholder="Enter a value" />
+                                <small class="tf-muted">
+                                    Dropdown options are not configured yet.
+                                </small>
+                                break;
+                        }
+
+                        <button type="submit" class="btn tf-btn-outline mt-2">
+                            Save
+                        </button>
+                    </form>
+                </div>
+            }
+        </div>
+    </section>
+}
+
     }
     else
     {
