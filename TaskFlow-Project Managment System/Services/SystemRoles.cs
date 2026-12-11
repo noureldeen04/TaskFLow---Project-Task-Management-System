@@ -19,6 +19,9 @@ internal static class SystemRoles
     /// </summary>
     public const string Owner = "Owner";
 
+    // For [Authorize(Roles = ...)]: a comma-separated list means "any of these roles".
+    public const string AdminOrOwner = Admin + "," + Owner;
+
     private static readonly string[] AllRoles = [Admin, User, Owner];
 
     // Grants Owner when the user owns a workspace; called after a workspace is created.

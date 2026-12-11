@@ -25,20 +25,37 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
             return;
         }
 
-        if (await workspaceAccess.GetSelectedWorkspaceIdAsync() is null)
+        if (await workspaceAccess.GetSelectedWorkspaceIdAsync() is not int workspaceId)
         {
             context.Result = isMove ? MoveUnavailable() : RedirectToAction("Index", "WorkSpace");
+            return;
+        }
+
+        // [Authorize(Roles = AdminOrOwner)] lets any Owner through, but Owner only means "owns some
+        // workspace". Management actions also require owning the selected one (or being Admin).
+        var managing = context.ActionDescriptor.EndpointMetadata.OfType<AuthorizeAttribute>()
+            .Any(attribute => attribute.Roles == SystemRoles.AdminOrOwner);
+        if (managing && !await CanManageAsync(workspaceId))
+        {
+            context.Result = Forbid();
             return;
         }
 
         await next();
     }
 
+    // Admin anywhere; Owner only in a workspace they own. Everyone else can view and move tasks.
+    private async Task<bool> CanManageAsync(int workspaceId) =>
+        (User.IsInRole(SystemRoles.Admin) || User.IsInRole(SystemRoles.Owner)) &&
+        await workspaceAccess.GetAccessAsync(workspaceId) is { IsOwnerOrAdmin: true };
+
     [HttpGet]
     public async Task<IActionResult> Index(int? projectId, int? boardId)
     {
         var page = await kanbanBL.GetBoardAsync(projectId, boardId);
         if (page is null) return NotFound();
+        ViewBag.CanManage = await workspaceAccess.GetSelectedWorkspaceIdAsync() is int workspaceId &&
+            await CanManageAsync(workspaceId);
         ViewBag.Projects = page.Projects;
         if (page.Board is not null) ViewBag.Board = page.Board;
         if (page.Project is not null) ViewBag.ProjectId = page.Project.Id;
@@ -46,6 +63,7 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> CreateBoard(int projectId, string title, string? description)
     {
         var boardId = await kanbanBL.CreateBoardAsync(projectId, title, description);
@@ -53,6 +71,7 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> CreateColumn(int boardId, string title, int status, int? projectId)
     {
         var parentProjectId = await kanbanBL.CreateColumnAsync(boardId, title, status, projectId);
@@ -60,6 +79,7 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> UpdateBoard(int boardId, string title, string? description, int? projectId)
     {
         var parentProjectId = await kanbanBL.UpdateBoardAsync(boardId, title, description, projectId);
@@ -67,6 +87,7 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> CreateLabel(int projectId, string name, string color)
     {
         if (!await kanbanBL.CreateLabelAsync(projectId, name, color)) return BadRequest();
@@ -74,6 +95,7 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> CreateCustomField(int projectId, string name, int type, bool required = false)
     {
         if (!await kanbanBL.CreateCustomFieldAsync(projectId, name, type, required)) return BadRequest();
@@ -81,6 +103,7 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> RenameColumn(int columnId, string title, int? status, int? boardId, int? projectId)
     {
         var parentProjectId = await kanbanBL.UpdateColumnAsync(columnId, title, status, boardId, projectId);
@@ -88,6 +111,7 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> ReorderColumn(int columnId, int direction, int? boardId, int? projectId)
     {
         var parentProjectId = await kanbanBL.ReorderColumnAsync(columnId, direction, boardId, projectId);
@@ -95,6 +119,7 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> DeleteColumn(int columnId, int? boardId, int? projectId)
     {
         var result = await kanbanBL.DeleteColumnAsync(columnId, boardId, projectId);
@@ -104,6 +129,7 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> ToggleColumn(int columnId, int? boardId, int? projectId)
     {
         var parentProjectId = await kanbanBL.ToggleColumnAsync(columnId, boardId, projectId);
@@ -111,6 +137,7 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> ToggleBoard(int boardId, int? projectId)
     {
         var parentProjectId = await kanbanBL.ToggleBoardAsync(boardId, projectId);
@@ -118,6 +145,7 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> DeleteBoard(int boardId, int? projectId)
     {
         var result = await kanbanBL.DeleteBoardAsync(boardId, projectId);
