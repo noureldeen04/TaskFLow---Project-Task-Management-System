@@ -25,6 +25,7 @@ public sealed class AccountController(
     PasswordRecoveryService passwordRecoveryService,
     OtpRequestRateLimiter otpRateLimiter,
     WorkspaceAccessService workspaceAccess,
+    WorkspaceInvitationService invitations,
     IWebHostEnvironment environment,
     ILogger<AccountController> logger) : Controller
 {
@@ -46,14 +47,38 @@ public sealed class AccountController(
     private static readonly TimeSpan VerifyTicketLifetime = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan PendingRecoveryLifetime = TimeSpan.FromMinutes(30);
 
+    private string? InvitationToken => Request.Cookies[WorkspaceInvitationService.ContinuationCookie];
+
+    private IActionResult ReviewInvitation() =>
+        RedirectToAction(nameof(WorkSpaceController.Invitation), "WorkSpace");
+
     [AllowAnonymous, HttpGet]
-    public async Task<IActionResult> Register(string? invitationToken = null)
+    public async Task<IActionResult> InvitationAccess()
+    {
+        var invitation = await invitations.FindPendingAsync(InvitationToken, HttpContext.RequestAborted);
+        if (invitation is null || User.Identity?.IsAuthenticated == true) return ReviewInvitation();
+
+        var account = await FindUserByEmailAsync(invitation.Email);
+        if (account is { EmailConfirmed: false }) return ResumeInvitedVerification(invitation.Email);
+        return RedirectToAction(account is null ? nameof(Register) : nameof(Login), new { invited = true });
+    }
+
+    [AllowAnonymous, HttpGet]
+    public async Task<IActionResult> Register(string? invitationToken = null, bool invited = false)
     {
         if (!string.IsNullOrWhiteSpace(invitationToken))
             return RedirectToAction(nameof(WorkSpaceController.OpenInvitation), "WorkSpace", new { token = invitationToken });
         if (User.Identity?.IsAuthenticated == true)
             return await RedirectAuthenticatedUserAsync();
-        return View(new RegisterViewModel());
+        if (!invited && InvitationToken is null) return View(new RegisterViewModel());
+
+        var invitation = await invitations.FindPendingAsync(InvitationToken, HttpContext.RequestAborted);
+        if (invitation is null) return ReviewInvitation();
+        var account = await FindUserByEmailAsync(invitation.Email);
+        if (account is { EmailConfirmed: false }) return ResumeInvitedVerification(invitation.Email);
+        if (account is not null)
+            return RedirectToAction(nameof(Login), new { invited = true });
+        return View(new RegisterViewModel { Email = invitation.Email, Invited = true });
     }
 
     [AllowAnonymous, HttpPost, ValidateAntiForgeryToken]
@@ -61,6 +86,15 @@ public sealed class AccountController(
     {
         model.Email = model.Email?.Trim() ?? string.Empty;
         model.FullName = model.FullName?.Trim() ?? string.Empty;
+
+        if (model.Invited || InvitationToken is not null)
+        {
+            var invitation = await invitations.FindPendingAsync(InvitationToken, HttpContext.RequestAborted);
+            if (invitation is null || User.Identity?.IsAuthenticated == true) return ReviewInvitation();
+            model.Invited = true;
+            BindInvitedEmail(model.Email, invitation.Email);
+            model.Email = invitation.Email;
+        }
 
         if (!ModelState.IsValid) return View(model);
 
@@ -107,7 +141,7 @@ public sealed class AccountController(
         await RequestRegistrationCodeSafeAsync(user);
 
         TempData["StatusMessage"] = "Account created. Enter the 6-digit code from your email to verify your address.";
-        return RedirectToAction(nameof(VerifyEmail), new { ticket = CreateVerifyTicket(model.Email) });
+        return RedirectToAction(nameof(VerifyEmail), new { ticket = CreateVerifyTicket(model.Email, model.Invited) });
     }
 
     [AllowAnonymous, HttpGet]
@@ -147,10 +181,10 @@ public sealed class AccountController(
         {
             case OtpVerificationOutcome.Success:
                 TempData["StatusMessage"] = "Your email has been verified. Sign in to continue.";
-                return RedirectToAction(nameof(Login));
+                return RedirectToAction(nameof(Login), new { invited = ticketData.Invited ? (bool?)true : null });
             case OtpVerificationOutcome.AlreadyConfirmed:
                 TempData["StatusMessage"] = "Your email is already verified. Sign in to continue.";
-                return RedirectToAction(nameof(Login));
+                return RedirectToAction(nameof(Login), new { invited = ticketData.Invited ? (bool?)true : null });
             default:
                 // Invalid, expired, exhausted and failed states deliberately produce the same
                 // message so callers cannot learn how close a guess was or whether a code existed.
@@ -224,20 +258,40 @@ public sealed class AccountController(
     }
 
     [AllowAnonymous, HttpGet]
-    public async Task<IActionResult> Login(string? returnUrl = null)
+    public async Task<IActionResult> Login(string? returnUrl = null, bool invited = false)
     {
         if (User.Identity?.IsAuthenticated == true)
             return await RedirectAuthenticatedUserAsync(returnUrl);
-        return View(new LoginViewModel { ReturnUrl = returnUrl });
+        if (!invited && InvitationToken is null) return View(new LoginViewModel { ReturnUrl = returnUrl });
+
+        var invitation = await invitations.FindPendingAsync(InvitationToken, HttpContext.RequestAborted);
+        if (invitation is null) return ReviewInvitation();
+        var account = await FindUserByEmailAsync(invitation.Email);
+        if (account is null) return RedirectToAction(nameof(Register), new { invited = true });
+        if (!account.EmailConfirmed) return ResumeInvitedVerification(invitation.Email);
+        return View(new LoginViewModel { Email = invitation.Email, Invited = true });
     }
 
     [AllowAnonymous, HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Login(LoginViewModel model)
     {
+        if (model.Invited || InvitationToken is not null)
+        {
+            var invitation = await invitations.FindPendingAsync(InvitationToken, HttpContext.RequestAborted);
+            if (invitation is null || User.Identity?.IsAuthenticated == true) return ReviewInvitation();
+            model.Invited = true;
+            BindInvitedEmail(model.Email, invitation.Email);
+            model.Email = invitation.Email;
+        }
         if (!ModelState.IsValid) return View(model);
 
         // Query by the stored email because pre-Identity rows may not have NormalizedEmail/Username.
         var user = await FindUserByEmailAsync(model.Email);
+        if (model.Invited)
+        {
+            if (user is null) return RedirectToAction(nameof(Register), new { invited = true });
+            if (!user.EmailConfirmed) return ResumeInvitedVerification(model.Email);
+        }
         if (user is null)
         {
             ModelState.AddModelError(string.Empty, "Invalid sign-in attempt. If needed, use password setup to regain access.");
@@ -631,6 +685,8 @@ public sealed class AccountController(
 
     private IActionResult DuplicateEmail(RegisterViewModel model)
     {
+        if (model.Invited)
+            return RedirectToAction(nameof(InvitationAccess));
         ModelState.AddModelError(nameof(model.Email), DuplicateEmailMessage);
         return View(model);
     }
@@ -638,8 +694,21 @@ public sealed class AccountController(
     private bool IsOtpRequestAllowed() =>
         otpRateLimiter.TryAcquire(HttpContext.Connection.RemoteIpAddress?.ToString(), DateTimeOffset.UtcNow);
 
-    private string CreateVerifyTicket(string email) =>
-        Protect(_verifyTicketProtector, new VerifyEmailTicket(email.Trim(), DateTimeOffset.UtcNow.Add(VerifyTicketLifetime)));
+    private void BindInvitedEmail(string? submitted, string stored)
+    {
+        if (userManager.NormalizeEmail(submitted?.Trim()) == userManager.NormalizeEmail(stored)) return;
+        ModelState.Remove("Email");
+        ModelState.AddModelError("Email", "Use the email address that received this invitation.");
+    }
+
+    private string CreateVerifyTicket(string email, bool invited = false) =>
+        Protect(_verifyTicketProtector, new VerifyEmailTicket(email.Trim(), DateTimeOffset.UtcNow.Add(VerifyTicketLifetime), invited));
+
+    private IActionResult ResumeInvitedVerification(string email)
+    {
+        TempData["StatusMessage"] = "Finish registration by entering your verification code or requesting a new one. Then sign in with your password to review the invitation.";
+        return RedirectToAction(nameof(VerifyEmail), new { ticket = CreateVerifyTicket(email, invited: true) });
+    }
 
     private bool TryReadVerifyTicket(string? ticket, out VerifyEmailTicket ticketData)
     {
@@ -677,6 +746,8 @@ public sealed class AccountController(
 
     private async Task<IActionResult> RedirectToUserDestinationAsync(string? returnUrl)
     {
+        if (InvitationToken is not null) return ReviewInvitation();
+
         if (IsSafeReturnUrl(returnUrl))
         {
             var destination = new Uri(new Uri("http://localhost"), Url.Content(returnUrl!));
@@ -685,10 +756,6 @@ public sealed class AccountController(
                 await workspaceAccess.GetSelectedWorkspaceIdAsync() is not null)
                 return LocalRedirect(returnUrl!);
         }
-
-        // The invitation link keeps the continuation separate from registration and the OTP ticket.
-        if (Request.Cookies.ContainsKey(WorkspaceInvitationService.ContinuationCookie))
-            return RedirectToAction(nameof(WorkSpaceController.Invitation), "WorkSpace");
 
         return await workspaceAccess.GetSelectedWorkspaceIdAsync() is not null
             ? RedirectToAction(nameof(DashboardController.Index), "Dashboard")
@@ -736,7 +803,7 @@ public sealed class AccountController(
         }
     }
 
-    private sealed record VerifyEmailTicket(string Email, DateTimeOffset ExpiresUtc);
+    private sealed record VerifyEmailTicket(string Email, DateTimeOffset ExpiresUtc, bool Invited = false);
     private sealed record PendingRecoveryEmail(string Email, DateTimeOffset ExpiresUtc);
     private sealed record RecoveryAuthorizationCookie(int UserId, string Nonce, DateTimeOffset ExpiresUtc);
 }
