@@ -1,0 +1,105 @@
+@model AdminUsersViewModel
+@{
+    ViewData["Title"] = "Admin Panel · Users";
+}
+
+<div class="container-fluid py-4">
+    <partial name="_AdminNav" />
+
+    <section class="tf-card p-4" aria-labelledby="users-heading">
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+            <div>
+                <h2 id="users-heading" class="h5 mb-1">Users</h2>
+                <p class="tf-muted small mb-0">@Model.TotalUsers.ToString("N0") account(s). Admins have platform-wide access. Locking an account signs it out and blocks sign-in.</p>
+            </div>
+            <form method="get" asp-action="Users" class="d-flex gap-2" role="search">
+                <label for="user-search" class="visually-hidden">Search by name or email</label>
+                <input id="user-search" name="q" value="@Model.Search" class="form-control tf-form-control" placeholder="Search name or email" />
+                <button type="submit" class="btn tf-btn-outline">Search</button>
+            </form>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Roles</th><th scope="col">Workspace</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr>
+                </thead>
+                <tbody>
+                    @if (Model.Users.Count == 0)
+                    {
+                        <tr><td colspan="6" class="tf-muted">No users match.</td></tr>
+                    }
+                    @foreach (var user in Model.Users)
+                    {
+                        var isSelf = user.Id == Model.CurrentUserId;
+                        <tr data-user-row="@user.Id">
+                            <td>@user.FullName @if (isSelf) { <span class="badge bg-info text-dark">You</span> }</td>
+                            <td>
+                                @user.Email
+                                @if (!user.EmailConfirmed && !user.IsDeleted) { <span class="badge bg-warning text-dark">Unverified</span> }
+                            </td>
+                            <td>
+                                @foreach (var role in user.Roles) { <span class="badge bg-secondary me-1">@role</span> }
+                            </td>
+                            <td>
+                                @(user.Workspace ?? "—")
+                                @if (user.OwnedWorkspaces > 0) { <div class="tf-muted small">Owns @user.OwnedWorkspaces workspace(s)</div> }
+                            </td>
+                            <td>
+                                @if (user.IsDeleted) { <span class="badge bg-dark">Deleted</span> }
+                                else if (user.IsLocked) { <span class="badge bg-danger">Locked</span> }
+                                else { <span class="badge bg-success">Active</span> }
+                            </td>
+                            <td class="text-end text-nowrap">
+                                @if (!isSelf && !user.IsDeleted)
+                                {
+                                    <form asp-action="UserAction" method="post" class="d-inline">
+                                        <input type="hidden" name="id" value="@user.Id" />
+                                        <input type="hidden" name="q" value="@Model.Search" />
+                                        <input type="hidden" name="page" value="@Model.Page" />
+                                        @if (user.IsAdmin)
+                                        {
+                                            <button type="submit" name="userAction" value="@AdminUserAction.RemoveAdmin" class="btn btn-sm tf-btn-outline"
+                                                    onclick="return confirm('Remove Admin access from this user?')">Remove Admin</button>
+                                        }
+                                        else
+                                        {
+                                            <button type="submit" name="userAction" value="@AdminUserAction.MakeAdmin" class="btn btn-sm tf-btn-outline"
+                                                    onclick="return confirm('Give this user platform-wide Admin access?')">Make Admin</button>
+                                        }
+                                        @if (user.IsLocked)
+                                        {
+                                            <button type="submit" name="userAction" value="@AdminUserAction.Unlock" class="btn btn-sm btn-outline-success">Unlock</button>
+                                        }
+                                        else
+                                        {
+                                            <button type="submit" name="userAction" value="@AdminUserAction.Lock" class="btn btn-sm btn-outline-danger"
+                                                    onclick="return confirm('Lock this user out of TaskFlow?')">Lock</button>
+                                        }
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        @if (Model.TotalPages > 1)
+        {
+            <nav aria-label="Users pages" class="d-flex justify-content-between align-items-center">
+                <span class="tf-muted small">Page @Model.Page of @Model.TotalPages</span>
+                <div class="d-flex gap-2">
+                    @if (Model.Page > 1)
+                    {
+                        <a asp-action="Users" asp-route-q="@Model.Search" asp-route-page="@(Model.Page - 1)" class="btn btn-sm tf-btn-outline">Previous</a>
+                    }
+                    @if (Model.Page < Model.TotalPages)
+                    {
+                        <a asp-action="Users" asp-route-q="@Model.Search" asp-route-page="@(Model.Page + 1)" class="btn btn-sm tf-btn-outline">Next</a>
+                    }
+                </div>
+            </nav>
+        }
+    </section>
+</div>

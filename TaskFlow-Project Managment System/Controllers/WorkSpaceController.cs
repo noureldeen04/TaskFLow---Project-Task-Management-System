@@ -26,12 +26,16 @@ namespace TaskFlow_Project_Managment_System.Controllers
         private readonly IWebHostEnvironment _environment;
         private readonly AttachmentStorage _attachmentStorage;
         private readonly ILogger<WorkSpaceController> _logger;
+        private readonly SystemSettingsService _systemSettings;
+        private readonly SubscriptionService _subscriptions;
         private const string UnavailableInvitation = "This invitation is invalid, has expired, or is no longer available. Ask a workspace administrator for a new link.";
 
         public WorkSpaceController(WorkFlowContext context, WorkspaceAccessService workspaceAccess,
             WorkspaceInvitationService invitations, UserManager<User> userManager, IWebHostEnvironment environment, AttachmentStorage attachmentStorage,
-            ILogger<WorkSpaceController> logger)
+            SystemSettingsService systemSettings, SubscriptionService subscriptions, ILogger<WorkSpaceController> logger)
         {
+            _systemSettings = systemSettings;
+            _subscriptions = subscriptions;
             _context = context;
             _workspaceAccess = workspaceAccess;
             _userManager = userManager;
@@ -332,6 +336,10 @@ namespace TaskFlow_Project_Managment_System.Controllers
             {
                 TempData["InvitationError"] = "This email already has access to this workspace.";
             }
+            else if (result == InvitationManagementResult.PlanLimitReached)
+            {
+                TempData["InvitationError"] = "This workspace's plan has no room for another member (pending invitations count too). Cancel an invitation or ask a TaskFlow administrator to upgrade the plan.";
+            }
             else if (invitation is null)
             {
                 TempData["InvitationError"] = "The invitation could not be prepared. Please try again.";
@@ -540,6 +548,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
                     return RedirectToAction(nameof(Index));
                 }
                 user.WorkspaceId ??= workspace.Id;
+                // New workspaces start on the default plan chosen in the Admin Panel.
+                _subscriptions.AddForNewWorkspace(workspace.Id, (await _systemSettings.GetAsync()).DefaultPlan);
                 _context.ActivityLogs.Add(CreateWorkspaceActivity(workspace.Id, workspace.Id, user.Id,
                     ActivityActionType.Created, $"Workspace '{workspace.Name}' was created."));
 

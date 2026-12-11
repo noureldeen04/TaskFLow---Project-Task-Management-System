@@ -342,6 +342,52 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.ToTable("Attachments", (string)null);
                 });
 
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.BillingRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("nvarchar(3)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("PaidAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("RecordedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecordedByUserId");
+
+                    b.HasIndex("WorkspaceId", "PaidAt");
+
+                    b.ToTable("BillingRecords", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_BillingRecords_Amount", "[Amount] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Board", b =>
                 {
                     b.Property<int>("Id")
@@ -640,6 +686,50 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.ToTable("Subtasks", (string)null);
                 });
 
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.SystemSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("AllowPublicRegistration")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("DefaultPlan")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MaintenanceMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("MaxAttachmentSizeMb")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("UpdatedByUserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SystemSettings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SystemSettings_MaxAttachmentSizeMb", "[MaxAttachmentSizeMb] BETWEEN 1 AND 95");
+
+                            t.HasCheckConstraint("CK_SystemSettings_Singleton", "[Id] = 1");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            AllowPublicRegistration = true,
+                            DefaultPlan = 0,
+                            MaxAttachmentSizeMb = 10,
+                            UpdatedAt = new DateTime(2026, 12, 11, 0, 0, 0, 0, DateTimeKind.Utc)
+                        });
+                });
+
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.TaskAssignee", b =>
                 {
                     b.Property<int>("TaskId")
@@ -797,6 +887,44 @@ namespace TaskFlow_Project_Managment_System.Migrations
                         {
                             t.HasCheckConstraint("CK_TimeEntries_EndTime_After_StartTime", "[EndTime] IS NULL OR [EndTime] > [StartTime]");
                         });
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.WorkspaceSubscription", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("Plan")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("RenewsAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("WorkspaceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId")
+                        .IsUnique();
+
+                    b.ToTable("WorkspaceSubscriptions", (string)null);
                 });
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Project", b =>
@@ -1124,6 +1252,25 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("UploadedByUser");
                 });
 
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.BillingRecord", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.User", "RecordedByUser")
+                        .WithMany()
+                        .HasForeignKey("RecordedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.WorkSpace", "WorkSpace")
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RecordedByUser");
+
+                    b.Navigation("WorkSpace");
+                });
+
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.Board", b =>
                 {
                     b.HasOne("TaskFlow_Project_Managment_System.Models.Project", "Project")
@@ -1352,6 +1499,17 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Navigation("Task");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Entities.WorkspaceSubscription", b =>
+                {
+                    b.HasOne("TaskFlow_Project_Managment_System.Models.WorkSpace", "WorkSpace")
+                        .WithOne()
+                        .HasForeignKey("TaskFlow_Project_Managment_System.Models.Entities.WorkspaceSubscription", "WorkspaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("WorkSpace");
                 });
 
             modelBuilder.Entity("TaskFlow_Project_Managment_System.Models.Project", b =>

@@ -36,6 +36,9 @@ namespace TaskFlow_Project_Managment_System.Data.Context
         public DbSet<Comments> Comments { get; set; }
         public DbSet<Notification> Notifications { get; set; }
         public DbSet<WorkspaceInvitation> WorkspaceInvitations { get; set; }
+        public DbSet<SystemSettings> SystemSettings { get; set; }
+        public DbSet<WorkspaceSubscription> WorkspaceSubscriptions { get; set; }
+        public DbSet<BillingRecord> BillingRecords { get; set; }
         #endregion
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)

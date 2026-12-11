@@ -1,0 +1,39 @@
+@{
+    var current = ViewContext.RouteData.Values["action"]?.ToString() ?? "Index";
+    var tabs = new (string Action, string Label, string Icon)[]
+    {
+        ("Index", "Overview", "bi-graph-up"),
+        ("Users", "Users", "bi-people"),
+        ("Teams", "Teams", "bi-diagram-3"),
+        ("Subscriptions", "Subscriptions & billing", "bi-credit-card"),
+        ("Settings", "Settings", "bi-sliders"),
+        ("Export", "Export & backup", "bi-download")
+    };
+    bool IsCurrent(string action) => string.Equals(current, action, StringComparison.OrdinalIgnoreCase) ||
+                                     (action == "Subscriptions" && string.Equals(current, "Billing", StringComparison.OrdinalIgnoreCase));
+}
+<div class="mb-4">
+    <h1 class="tf-page-heading mb-1"><i class="bi bi-shield-lock me-1" aria-hidden="true"></i> Admin Panel</h1>
+    <p class="tf-page-subtitle">Manage the whole TaskFlow platform. Only Admins can see this area.</p>
+    <nav aria-label="Admin Panel sections">
+        <ul class="nav nav-pills flex-wrap gap-1">
+            @foreach (var tab in tabs)
+            {
+                <li class="nav-item">
+                    <a asp-controller="Admin" asp-action="@tab.Action" class="nav-link @(IsCurrent(tab.Action) ? "active" : "")"
+                       aria-current="@(IsCurrent(tab.Action) ? "page" : null)">
+                        <i class="bi @tab.Icon me-1" aria-hidden="true"></i>@tab.Label
+                    </a>
+                </li>
+            }
+        </ul>
+    </nav>
+</div>
+@if (TempData["AdminSuccess"] is string success)
+{
+    <div class="alert alert-success" role="status">@success</div>
+}
+@if (TempData["AdminError"] is string error)
+{
+    <div class="alert alert-danger" role="alert">@error</div>
+}

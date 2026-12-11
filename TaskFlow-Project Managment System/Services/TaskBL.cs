@@ -21,6 +21,8 @@ public class TaskBL(
     NotificationService notificationService,
     IAccountEmailSender emailSender,
     IHubContext<NotificationHub> hub,
+    SystemSettingsService systemSettings,
+    SubscriptionService subscriptions,
     ILogger<TaskBL> logger)
 {
 
@@ -970,8 +972,13 @@ public class TaskBL(
             return (false, null);
 
         if (file is null || file.Length <= 0) return (true, "Choose a file with content.");
-        if (file.Length > attachmentStorage.MaxFileSize)
-            return (true, $"Choose a file no larger than {attachmentStorage.MaxFileSize / 1_048_576d:0.##} MB.");
+        // The size limit is set in the Admin Panel (System settings); storage is limited by the workspace's plan.
+        var maxFileSize = await systemSettings.GetMaxAttachmentBytesAsync();
+        if (file.Length > maxFileSize)
+            return (true, $"Choose a file no larger than {maxFileSize / 1_048_576d:0.##} MB.");
+        if (workspaceId is int storageWorkspaceId &&
+            await subscriptions.CheckStorageAsync(storageWorkspaceId, file.Length) is { } storageError)
+            return (true, storageError);
 
         var originalName = Path.GetFileName(file.FileName.Replace('\\', '/'));
         if (string.IsNullOrWhiteSpace(originalName) || originalName.Length > 255 || originalName.Any(char.IsControl))

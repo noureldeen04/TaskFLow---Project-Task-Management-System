@@ -1,0 +1,67 @@
+@model AdminSubscriptionsViewModel
+@{
+    ViewData["Title"] = "Admin Panel · Subscriptions";
+    var usd = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+    string Limit(int used, int? max) => max is int value ? $"{used:N0} / {value:N0}" : $"{used:N0} / unlimited";
+}
+
+<div class="container-fluid py-4">
+    <partial name="_AdminNav" />
+
+    <section class="tf-card p-4 mb-3" aria-labelledby="plans-heading">
+        <h2 id="plans-heading" class="h5">Plans</h2>
+        <p class="tf-muted small">TaskFlow does not take payments. Assign a plan to each workspace and record payments you receive by hand. Past-due and cancelled workspaces get Free limits.</p>
+        <div class="row g-3">
+            @foreach (var plan in SubscriptionService.Plans)
+            {
+                <div class="col-md-4">
+                    <div class="border rounded p-3 h-100">
+                        <div class="fw-semibold">@plan.Name</div>
+                        <div class="fs-5">@plan.MonthlyPrice.ToString("C0", usd)<span class="tf-muted small"> / month</span></div>
+                        <ul class="small mb-0 mt-2">
+                            <li>@(plan.MaxMembers is int members ? $"{members} members" : "Unlimited members")</li>
+                            <li>@(plan.MaxProjects is int projects ? $"{projects} active projects" : "Unlimited projects")</li>
+                            <li>@(plan.StorageMb is int storage ? $"{SubscriptionService.FormatStorage(storage)} storage" : "Unlimited storage")</li>
+                        </ul>
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+
+    <section class="tf-card p-4" aria-labelledby="workspaces-heading">
+        <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-3">
+            <h2 id="workspaces-heading" class="h5 mb-0">Workspaces</h2>
+            <span class="tf-muted">Monthly recurring revenue: <strong>@Model.MonthlyRecurringRevenue.ToString("C0", usd)</strong></span>
+        </div>
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr><th scope="col">Workspace</th><th scope="col">Plan</th><th scope="col">Status</th><th scope="col">Renews</th><th scope="col">Members</th><th scope="col">Projects</th><th scope="col">Storage</th><th scope="col"><span class="visually-hidden">Manage</span></th></tr>
+                </thead>
+                <tbody>
+                    @if (Model.Workspaces.Count == 0)
+                    {
+                        <tr><td colspan="8" class="tf-muted">No workspaces yet.</td></tr>
+                    }
+                    @foreach (var row in Model.Workspaces)
+                    {
+                        <tr data-subscription-row="@row.WorkspaceId">
+                            <td>@row.Workspace<div class="tf-muted small">Owner: @row.Owner</div></td>
+                            <td>@SubscriptionService.Info(row.Plan).Name</td>
+                            <td><span class="badge @(row.Status switch { SubscriptionStatus.Active => "bg-success", SubscriptionStatus.Trial => "bg-info text-dark", SubscriptionStatus.PastDue => "bg-warning text-dark", _ => "bg-secondary" })">@SubscriptionService.StatusName(row.Status)</span></td>
+                            <td class="text-nowrap">@(row.RenewsAt?.ToString("yyyy-MM-dd") ?? "—")</td>
+                            <td class="@(row.OverMembers ? "text-danger fw-semibold" : "")">@Limit(row.Usage.Members, row.Limits.MaxMembers)</td>
+                            <td class="@(row.OverProjects ? "text-danger fw-semibold" : "")">@Limit(row.Usage.Projects, row.Limits.MaxProjects)</td>
+                            <td class="@(row.OverStorage ? "text-danger fw-semibold" : "") text-nowrap">
+                                @SubscriptionService.FormatBytes(row.Usage.StorageBytes) / @(row.Limits.StorageMb is int mb ? SubscriptionService.FormatStorage(mb) : "unlimited")
+                            </td>
+                            <td class="text-end"><a asp-action="Billing" asp-route-id="@row.WorkspaceId" class="btn btn-sm tf-btn-outline">Manage</a></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="tf-muted small mb-0">Red figures are over the plan's limit. Nothing is removed, but new projects, invitations and uploads are blocked until the workspace is back under its limit or upgraded.</p>
+    </section>
+</div>

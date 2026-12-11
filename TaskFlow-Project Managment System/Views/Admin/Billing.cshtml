@@ -1,0 +1,100 @@
+@model AdminBillingViewModel
+@{
+    var row = Model.Subscription;
+    ViewData["Title"] = $"Admin Panel · {row.Workspace} billing";
+    var usd = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+}
+
+<div class="container-fluid py-4">
+    <partial name="_AdminNav" />
+
+    <a asp-action="Subscriptions" class="d-inline-block mb-3"><i class="bi bi-arrow-left" aria-hidden="true"></i> All workspaces</a>
+    <h2 class="h4">@row.Workspace</h2>
+    <p class="tf-muted">Owner: @row.Owner · @row.Usage.Members member(s), @row.Usage.PendingInvitations pending invitation(s), @row.Usage.Projects active project(s), @SubscriptionService.FormatBytes(row.Usage.StorageBytes) stored</p>
+
+    <div class="row g-3">
+        <section class="col-lg-5" aria-labelledby="subscription-heading">
+            <div class="tf-card p-4 h-100">
+                <h3 id="subscription-heading" class="h5">Subscription</h3>
+                <form asp-action="UpdateSubscription" asp-route-id="@row.WorkspaceId" method="post">
+                    <div class="mb-3">
+                        <label for="plan" class="form-label">Plan</label>
+                        <select id="plan" name="plan" class="form-select tf-form-control">
+                            @foreach (var plan in SubscriptionService.Plans)
+                            {
+                                <option value="@plan.Plan" selected="@(plan.Plan == row.Plan)">@plan.Name (@plan.MonthlyPrice.ToString("C0", usd)/month)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="status" class="form-label">Status</label>
+                        <select id="status" name="status" class="form-select tf-form-control">
+                            @foreach (var status in Enum.GetValues<SubscriptionStatus>())
+                            {
+                                <option value="@status" selected="@(status == row.Status)">@SubscriptionService.StatusName(status)</option>
+                            }
+                        </select>
+                        <div class="form-text">Past due and Cancelled apply Free limits.</div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="renewsAt" class="form-label">Renews on</label>
+                        <input id="renewsAt" name="renewsAt" type="date" class="form-control tf-form-control" value="@row.RenewsAt?.ToString("yyyy-MM-dd")" />
+                    </div>
+                    <div class="mb-3">
+                        <label for="notes" class="form-label">Notes</label>
+                        <textarea id="notes" name="notes" class="form-control tf-form-control" rows="3" maxlength="1000">@Model.Notes</textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Save subscription</button>
+                </form>
+            </div>
+        </section>
+
+        <section class="col-lg-7" aria-labelledby="payments-heading">
+            <div class="tf-card p-4 h-100">
+                <div class="d-flex justify-content-between align-items-baseline">
+                    <h3 id="payments-heading" class="h5">Billing history</h3>
+                    <span class="tf-muted">Total paid: <strong>@Model.TotalPaid.ToString("C", usd)</strong></span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle">
+                        <thead><tr><th scope="col">Date</th><th scope="col">Amount</th><th scope="col">Description</th><th scope="col">Recorded by</th></tr></thead>
+                        <tbody>
+                            @if (Model.Payments.Count == 0)
+                            {
+                                <tr><td colspan="4" class="tf-muted">No payments recorded.</td></tr>
+                            }
+                            @foreach (var payment in Model.Payments)
+                            {
+                                <tr>
+                                    <td class="text-nowrap">@payment.PaidAt.ToString("yyyy-MM-dd")</td>
+                                    <td class="text-nowrap">@payment.Amount.ToString("C", usd)</td>
+                                    <td>@payment.Description</td>
+                                    <td>@payment.RecordedBy</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <h4 class="h6 mt-3">Record a payment</h4>
+                <form asp-action="AddPayment" asp-route-id="@row.WorkspaceId" method="post" class="row g-2 align-items-end">
+                    <div class="col-sm-3">
+                        <label for="amount" class="form-label">Amount (USD)</label>
+                        <input id="amount" name="amount" type="number" min="0" max="1000000" step="0.01" required class="form-control tf-form-control" />
+                    </div>
+                    <div class="col-sm-3">
+                        <label for="paidAt" class="form-label">Paid on</label>
+                        <input id="paidAt" name="paidAt" type="date" required class="form-control tf-form-control" value="@DateTime.UtcNow.ToString("yyyy-MM-dd")" max="@DateTime.UtcNow.ToString("yyyy-MM-dd")" />
+                    </div>
+                    <div class="col-sm-4">
+                        <label for="description" class="form-label">Description</label>
+                        <input id="description" name="description" maxlength="200" required class="form-control tf-form-control" placeholder="e.g. Pro plan, January" />
+                    </div>
+                    <div class="col-sm-2">
+                        <button type="submit" class="btn tf-btn-outline w-100">Add</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+    </div>
+</div>
