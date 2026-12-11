@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using TaskFlow_Project_Managment_System.Models.Entities;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 using TaskState = TaskFlow_Project_Managment_System.Models.Enums.TaskStatus.Taskstatus;
 
@@ -9,7 +10,7 @@ public sealed class DashboardBL(TaskBL taskBL, WorkspaceAccessService workspaceA
     private const int OverduePageSize = 10;
 
     public async Task<DashboardViewModel?> GetAsync(
-        int workspaceId, int userId, int overduePage, CancellationToken cancellationToken)
+        int workspaceId, int userId, int overduePage, int? statusProjectId, CancellationToken cancellationToken)
     {
         var workspaceName = await (await workspaceAccess.QueryAccessibleWorkspacesAsync())
             .AsNoTracking()
@@ -30,10 +31,7 @@ public sealed class DashboardBL(TaskBL taskBL, WorkspaceAccessService workspaceA
         var statusCounts = taskCounts.GroupBy(row => row.Status)
             .ToDictionary(group => group.Key, group => group.Sum(row => row.Count));
         var totalTasks = taskCounts.Sum(row => row.Count);
-        var taskStatuses = Enum.GetValues<TaskState>().Union(statusCounts.Keys)
-            .Select(status => new DashboardTaskStatusViewModel(status, StatusName(status),
-                statusCounts.GetValueOrDefault(status), Percentage(statusCounts.GetValueOrDefault(status), totalTasks)))
-            .ToList();
+        var statusByProject = await GetStatusByProjectAsync(activeTasks, workspaceId, userId, statusProjectId, cancellationToken);
 
         var activeProjects = await taskBL.ActiveProjects(workspaceId).AsNoTracking()
             .OrderBy(project => project.Name).ThenBy(project => project.Id)
@@ -83,7 +81,39 @@ public sealed class DashboardBL(TaskBL taskBL, WorkspaceAccessService workspaceA
         var overview = new DashboardOverviewViewModel(totalTasks, statusCounts.GetValueOrDefault(TaskState.Done),
             statusCounts.GetValueOrDefault(TaskState.InProgress), overdueCount, projects.Count);
         var overdue = new DashboardOverdueViewModel(overdueRows, page, pageCount, TimeZoneInfo.Local.Id);
-        return new DashboardViewModel(workspaceId, workspaceName, userId, overview, taskStatuses, projects, workload, overdue);
+        return new DashboardViewModel(workspaceId, workspaceName, userId, overview, statusByProject, projects, workload, overdue);
+    }
+
+    // "Tasks by status" for one project. Admin and the workspace Owner choose from every active project and see all
+    // of its tasks; Users choose from projects where they have assigned tasks and see only their own tasks.
+    // An unknown or unavailable project falls back to the first option (projects are ordered by name).
+    private async Task<DashboardStatusByProjectViewModel> GetStatusByProjectAsync(IQueryable<AllTask> activeTasks,
+        int workspaceId, int userId, int? requestedProjectId, CancellationToken cancellationToken)
+    {
+        var onlyMine = !await workspaceAccess.CanManageSelectedWorkspaceAsync();
+        var tasks = onlyMine
+            ? activeTasks.Where(task => task.TaskAssignees.Any(assignment => assignment.UserId == userId))
+            : activeTasks;
+        var projects = taskBL.ActiveProjects(workspaceId).AsNoTracking();
+        if (onlyMine) projects = projects.Where(project => tasks.Any(task => task.ProjectId == project.Id));
+
+        var options = await projects.OrderBy(project => project.Name).ThenBy(project => project.Id)
+            .Select(project => new DashboardProjectOptionViewModel(project.Id, project.Name))
+            .ToListAsync(cancellationToken);
+        var selected = options.FirstOrDefault(option => option.Id == requestedProjectId) ?? options.FirstOrDefault();
+
+        var counts = selected is null
+            ? new Dictionary<TaskState, int>()
+            : await tasks.Where(task => task.ProjectId == selected.Id)
+                .GroupBy(task => task.BoardColumn.Status)
+                .Select(group => new { Status = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(row => row.Status, row => row.Count, cancellationToken);
+        var total = counts.Values.Sum();
+        var statuses = Enum.GetValues<TaskState>().Union(counts.Keys)
+            .Select(status => new DashboardTaskStatusViewModel(status, StatusName(status),
+                counts.GetValueOrDefault(status), Percentage(counts.GetValueOrDefault(status), total)))
+            .ToList();
+        return new DashboardStatusByProjectViewModel(options, selected?.Id, statuses, total, onlyMine);
     }
 
     private static decimal Percentage(int count, int total) => total == 0 ? 0 : 100m * count / total;
