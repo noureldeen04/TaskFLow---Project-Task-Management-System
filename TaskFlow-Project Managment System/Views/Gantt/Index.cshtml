@@ -25,6 +25,7 @@
     </nav>
     <h1 class="tf-page-heading">Project timeline</h1>
     <p class="tf-page-subtitle">View task deadlines across this project’s active boards.</p>
+    @await Html.PartialAsync("_GanttProjectSelector")
 
     <section class="tf-card mb-3" aria-labelledby="deadline-heading">
         <div class="tf-card-header d-flex flex-wrap align-items-center justify-content-between gap-2">

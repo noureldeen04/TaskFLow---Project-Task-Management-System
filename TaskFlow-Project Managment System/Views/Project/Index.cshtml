@@ -58,7 +58,7 @@
                 <div class="tf-card project-list-card">
                 <span class="project-list-icon"><i class="bi bi-kanban" aria-hidden="true"></i></span>
                 <a asp-controller="Project" asp-action="Details" asp-route-id="@project.Id" class="project-list-copy">
-                    <strong>@project.Name</strong>
+                    <strong class="project-list-name">@project.Name</strong>
                     <span>@(string.IsNullOrWhiteSpace(project.Description) ? "No description" : project.Description)</span>
                 </a>
                 <span class="tf-badge tf-badge-primary">@project.Template</span>

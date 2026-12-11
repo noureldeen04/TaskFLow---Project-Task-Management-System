@@ -15,14 +15,8 @@
 }
 else
 {
-    <ul class="list-unstyled mt-3 d-grid gap-2">
-        @foreach (var project in Model)
-        {
-            <li>
-                <a asp-action="Index" asp-route-id="@project.Id" class="tf-card d-block p-3">
-                    @project.Name
-                </a>
-            </li>
-        }
-    </ul>
+    <div class="tf-card p-3 mt-3">
+        @await Html.PartialAsync("_GanttProjectSelector")
+        <p class="tf-muted small mb-0 mt-2">The timeline for the selected project will open automatically.</p>
+    </div>
 }

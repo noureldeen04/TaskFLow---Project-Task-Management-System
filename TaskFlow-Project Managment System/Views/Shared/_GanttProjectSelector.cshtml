@@ -1,0 +1,14 @@
+@using TaskFlow_Project_Managment_System.Models.ViewModels
+@{
+    var projects = ViewBag.Projects as IEnumerable<ProjectListItemViewModel> ?? [];
+    var selectedProjectId = ViewBag.ProjectId as int?;
+}
+<form asp-controller="Gantt" asp-action="Index" method="get" class="gantt-project-selector">
+    <label for="gantt-project" class="form-label">Project</label>
+    <select id="gantt-project" name="id" class="form-select tf-form-control" onchange="this.form.submit()">
+        @foreach (var project in projects)
+        {
+            <option value="@project.Id" selected="@(selectedProjectId == project.Id)">@project.Name</option>
+        }
+    </select>
+</form>
