@@ -26,12 +26,16 @@ namespace TaskFlow_Project_Managment_System.Controllers
         private readonly IWebHostEnvironment _environment;
         private readonly AttachmentStorage _attachmentStorage;
         private readonly ILogger<WorkSpaceController> _logger;
+        private readonly SystemSettingsService _systemSettings;
+        private readonly SubscriptionService _subscriptions;
         private const string UnavailableInvitation = "This invitation is invalid, has expired, or is no longer available. Ask a workspace administrator for a new link.";
 
         public WorkSpaceController(WorkFlowContext context, WorkspaceAccessService workspaceAccess,
             WorkspaceInvitationService invitations, UserManager<User> userManager, IWebHostEnvironment environment, AttachmentStorage attachmentStorage,
-            ILogger<WorkSpaceController> logger)
+            SystemSettingsService systemSettings, SubscriptionService subscriptions, ILogger<WorkSpaceController> logger)
         {
+            _systemSettings = systemSettings;
+            _subscriptions = subscriptions;
             _context = context;
             _workspaceAccess = workspaceAccess;
             _userManager = userManager;
@@ -54,7 +58,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 .OrderByDescending(workspace => workspace.CreatedAt)
                 .ToListAsync();
 
-            ViewData["CanCreateWorkspace"] = workspaces.Any(workspace => workspace.OwnerId == userId);
+            ViewData["CanCreateWorkspace"] = User.IsInRole(SystemRoles.Owner);
             if (!await _workspaceAccess.IsCurrentUserAdminAsync())
                 ViewData["WorkspaceDeletionOwnerId"] = userId;
             return View(workspaces);
@@ -74,16 +78,16 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> ChooseWorkspace()
         {
             if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
-            ViewData["CanSwitchWorkspace"] = await _workspaceAccess.IsCurrentUserWorkspaceOwnerAsync();
+            ViewData["CanSwitchWorkspace"] = User.IsInRole(SystemRoles.Owner);
             return View();
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Authorize(Roles = SystemRoles.Owner)]
         public async Task<IActionResult> Select(int id, [FromForm] bool returnToDashboard = false)
         {
             if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
-            if (!await _workspaceAccess.IsCurrentUserWorkspaceOwnerAsync()) return Forbid();
             if (!ModelState.IsValid || id <= 0) return BadRequest();
             if (!await _workspaceAccess.TrySelectAsync(id)) return NotFound();
             return returnToDashboard
@@ -278,7 +282,6 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 _context.TeamMembers.RemoveRange(teams);
                 _context.TaskAssignees.RemoveRange(assignments);
                 member.WorkspaceId = null;
-                member.WorkspaceRole = WorkspaceRole.Member;
                 _context.ActivityLogs.Add(CreateWorkspaceActivity(workspaceId, workspaceId, actorId.Value,
                     ActivityActionType.Removed, isLeaving
                         ? $"{member.FullName} left the workspace."
@@ -332,6 +335,10 @@ namespace TaskFlow_Project_Managment_System.Controllers
             if (result == InvitationManagementResult.AlreadyHasAccess)
             {
                 TempData["InvitationError"] = "This email already has access to this workspace.";
+            }
+            else if (result == InvitationManagementResult.PlanLimitReached)
+            {
+                TempData["InvitationError"] = "This workspace's plan has no room for another member (pending invitations count too). Cancel an invitation or ask a TaskFlow administrator to upgrade the plan.";
             }
             else if (invitation is null)
             {
@@ -498,16 +505,17 @@ namespace TaskFlow_Project_Managment_System.Controllers
         }
 
         [HttpGet]
+        [Authorize(Roles = SystemRoles.Owner)]
         public async Task<IActionResult> Create()
         {
             if (await _workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
-            if (!await _workspaceAccess.IsCurrentUserWorkspaceOwnerAsync()) return Forbid();
             ViewData["HasAccessibleWorkspaces"] = true;
             return View(new CreateWorkspaceViewModel());
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Authorize(Roles = SystemRoles.Owner)]
         public async Task<IActionResult> Create(CreateWorkspaceViewModel model)
         {
             WorkSpace workspace;
@@ -516,7 +524,6 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
                 var user = await _workspaceAccess.GetCurrentUserAsync();
                 if (user is null) return Challenge();
-                if (!await _workspaceAccess.IsCurrentUserWorkspaceOwnerAsync()) return Forbid();
                 if (!ModelState.IsValid)
                 {
                     TempData["WorkspaceError"] = "Please enter a valid Workspace name and description.";
@@ -531,7 +538,18 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 };
                 _context.WorkSpaces.Add(workspace);
                 await _context.SaveChangesAsync();
+                var ownerRole = await SystemRoles.EnsureOwnerRoleAsync(_userManager, user);
+                if (!ownerRole.Succeeded)
+                {
+                    // Returning without CommitAsync rolls the transaction back, so the workspace is not kept.
+                    _logger.LogError("Could not grant Owner to user {UserId}: {Codes}.", user.Id,
+                        string.Join(", ", ownerRole.Errors.Select(error => error.Code)));
+                    TempData["WorkspaceError"] = "The workspace could not be created. Please try again.";
+                    return RedirectToAction(nameof(Index));
+                }
                 user.WorkspaceId ??= workspace.Id;
+                // New workspaces start on the default plan chosen in the Admin Panel.
+                _subscriptions.AddForNewWorkspace(workspace.Id, (await _systemSettings.GetAsync()).DefaultPlan);
                 _context.ActivityLogs.Add(CreateWorkspaceActivity(workspace.Id, workspace.Id, user.Id,
                     ActivityActionType.Created, $"Workspace '{workspace.Name}' was created."));
 
@@ -706,6 +724,11 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
                 _context.WorkSpaces.Remove(workspace);
                 await _context.SaveChangesAsync();
+                // Same transaction: the owner loses the Owner role together with their last workspace.
+                var ownerRole = await SystemRoles.RemoveOwnerRoleIfNoWorkspacesAsync(_userManager, _context, user);
+                if (!ownerRole.Succeeded)
+                    throw new InvalidOperationException(
+                        $"Could not revoke Owner for user {user.Id}: {string.Join(", ", ownerRole.Errors.Select(error => error.Code))}");
                 await transaction.CommitAsync();
                 if (cleanup is not null)
                 {

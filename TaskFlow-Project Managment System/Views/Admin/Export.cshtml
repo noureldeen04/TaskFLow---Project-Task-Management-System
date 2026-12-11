@@ -1,0 +1,35 @@
+@model AdminExportViewModel
+@{
+    ViewData["Title"] = "Admin Panel · Export";
+}
+
+<div class="container-fluid py-4">
+    <partial name="_AdminNav" />
+
+    <section class="tf-card p-4" style="max-width: 760px" aria-labelledby="export-heading">
+        <h2 id="export-heading" class="h5">Data export and backup</h2>
+        <p>Download a ZIP of CSV files you can open in Excel or keep as a backup copy of your data:</p>
+        <ul class="small">
+            <li>users, workspaces, subscriptions and billing</li>
+            <li>teams, projects, tasks (with assignees), comments and attachment details</li>
+            <li>time entries and the activity log</li>
+        </ul>
+        <p class="tf-muted small">Passwords, sign-in tokens and the attachment files themselves are not included. The export contains personal data such as names and emails: store it securely.</p>
+
+        <form asp-action="Download" method="post" class="row g-2 align-items-end">
+            <div class="col-sm-8">
+                <label for="export-workspace" class="form-label">What to export</label>
+                <select id="export-workspace" name="workspaceId" class="form-select tf-form-control">
+                    <option value="">Everything (all workspaces)</option>
+                    @foreach (var workspace in Model.Workspaces)
+                    {
+                        <option value="@workspace.Id">Workspace: @workspace.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-sm-4">
+                <button type="submit" class="btn btn-primary w-100"><i class="bi bi-download me-1" aria-hidden="true"></i>Download ZIP</button>
+            </div>
+        </form>
+    </section>
+</div>

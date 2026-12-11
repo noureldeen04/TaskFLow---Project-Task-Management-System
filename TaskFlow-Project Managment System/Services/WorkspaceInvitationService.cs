@@ -13,7 +13,7 @@ using TaskFlow_Project_Managment_System.Models.Enums;
 
 namespace TaskFlow_Project_Managment_System.Services;
 
-public enum InvitationManagementResult { Success, NotFound, Forbidden, AlreadyHasAccess, Retry }
+public enum InvitationManagementResult { Success, NotFound, Forbidden, AlreadyHasAccess, Retry, PlanLimitReached }
 
 public enum InvitationAcceptanceResult { Accepted, AlreadyHasAccess, Unavailable, WrongAccount, DifferentWorkspace, Retry }
 
@@ -27,6 +27,7 @@ public sealed class WorkspaceInvitationService(
     IWebHostEnvironment environment,
     NotificationService notificationService,
     ActivityLogService activityLog,
+    SubscriptionService subscriptions,
     ILogger<WorkspaceInvitationService> logger)
 {
     public const string ContinuationCookie = "TaskFlow.WorkspaceInvitation";
@@ -86,6 +87,10 @@ public sealed class WorkspaceInvitationService(
             var isNewInvitation = false;
             if (invitation is null)
             {
+                // Members plus pending invitations must fit the workspace's plan. Resending an existing invitation is fine.
+                if (await subscriptions.CheckMemberLimitAsync(workspaceId, cancellationToken) is not null)
+                    return (InvitationManagementResult.PlanLimitReached, null);
+
                 invitation = new WorkspaceInvitation
                 {
                     Email = email,
@@ -232,7 +237,6 @@ public sealed class WorkspaceInvitationService(
                     return (InvitationAcceptanceResult.Retry, 0);
                 }
                 user.WorkspaceId = workspaceId;
-                user.WorkspaceRole = WorkspaceRole.Member;
             }
             invitation.Status = Accepted;
             if (!alreadyHasAccess)

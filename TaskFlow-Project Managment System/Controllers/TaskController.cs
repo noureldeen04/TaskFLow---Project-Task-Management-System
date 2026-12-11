@@ -24,10 +24,20 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
             return;
         }
 
+        // [Authorize(Roles = AdminOrOwner)] lets any Owner through, but Owner only means "owns some
+        // workspace". Restricted actions also require owning the selected one (or being Admin).
+        if (WorkspaceAccessService.RequiresManager(context.ActionDescriptor) &&
+            !await workspaceAccess.CanManageSelectedWorkspaceAsync())
+        {
+            context.Result = Forbid();
+            return;
+        }
+
         await next();
     }
 
     [HttpGet]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> Create(int? projectId)
     {
         if (!ModelState.IsValid) return BadRequest();
@@ -36,6 +46,7 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     }
 
             [HttpPost, ValidateAntiForgeryToken]
+            [Authorize(Roles = SystemRoles.AdminOrOwner)]
             public async Task<IActionResult> Create(TaskFormViewModel model)
             {
                 model.Id = null;
@@ -66,6 +77,7 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
             }
 
     [HttpGet]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> Edit(int id)
     {
         var model = await taskBL.GetEditModelAsync(id);
@@ -73,6 +85,7 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> Edit([FromRoute] int id, TaskFormViewModel model)
     {
         if (id != model.Id) return BadRequest();
@@ -114,7 +127,8 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     [HttpGet]
     public async Task<IActionResult> Details(int id)
     {
-        var page = await taskBL.GetDetailsPageAsync(id, includeArchived: true);
+        // Only Admin and the workspace Owner can open archived tasks; for Users they don't exist (404).
+        var page = await taskBL.GetDetailsPageAsync(id, includeArchived: await workspaceAccess.CanManageSelectedWorkspaceAsync());
         if (page.Task is null) return NotFound();
         ViewBag.Projects = page.Projects;
         ViewBag.DestinationColumns = page.DestinationColumns;
@@ -123,6 +137,7 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> Delete(int id, [FromServices] ILogger<TaskController> logger)
     {
         try
@@ -139,6 +154,7 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> Archive(int id, int projectId)
     {
         if (!await taskBL.ArchiveAsync(id, projectId)) return NotFound();
@@ -146,6 +162,7 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> Restore(int id, int projectId)
     {
         var result = await taskBL.RestoreAsync(id, projectId);
@@ -156,6 +173,7 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> MoveProject(int id, int projectId, int columnId)
     {
         var result = await taskBL.MoveToProjectAsync(id, projectId, columnId);
@@ -164,6 +182,7 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> CopyTask(int id, int projectId, int columnId)
     {
         var newTaskId = await taskBL.CopyToProjectAsync(id, projectId, columnId);
@@ -171,6 +190,7 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> SetCustomField(int taskId, int fieldId, string? value)
     {
         var result = await taskBL.SetCustomFieldAsync(taskId, fieldId, value);
@@ -205,6 +225,7 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     }
 
     [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> DeleteSubtask(int taskId, int subtaskId)
     {
         if (!await taskBL.DeleteSubtaskAsync(taskId, subtaskId)) return NotFound();
@@ -233,7 +254,8 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
     [HttpGet]
     public async Task<IActionResult> DownloadAttachment(int taskId, int attachmentId)
     {
-        var download = await taskBL.DownloadAttachmentAsync(taskId, attachmentId);
+        var download = await taskBL.DownloadAttachmentAsync(taskId, attachmentId,
+            includeArchived: await workspaceAccess.CanManageSelectedWorkspaceAsync());
         if (!download.Found) return NotFound();
         if (download.Content is null)
         {

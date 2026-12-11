@@ -1,0 +1,52 @@
+@model AdminTeamsViewModel
+@{
+    ViewData["Title"] = "Admin Panel · Teams";
+}
+
+<div class="container-fluid py-4">
+    <partial name="_AdminNav" />
+
+    <section class="tf-card p-4" aria-labelledby="teams-heading">
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+            <div>
+                <h2 id="teams-heading" class="h5 mb-1">Teams</h2>
+                <p class="tf-muted small mb-0">Teams in every workspace, with their members.</p>
+            </div>
+            <form method="get" asp-action="Teams" class="d-flex gap-2">
+                <label for="team-workspace" class="visually-hidden">Workspace</label>
+                <select id="team-workspace" name="workspaceId" class="form-select tf-form-control" onchange="this.form.submit()">
+                    <option value="">All workspaces</option>
+                    @foreach (var workspace in Model.Workspaces)
+                    {
+                        <option value="@workspace.Id" selected="@(workspace.Id == Model.WorkspaceId)">@workspace.Name</option>
+                    }
+                </select>
+                <noscript><button type="submit" class="btn tf-btn-outline">Show</button></noscript>
+            </form>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead><tr><th scope="col">Team</th><th scope="col">Workspace</th><th scope="col">Members</th><th scope="col">Created</th></tr></thead>
+                <tbody>
+                    @if (Model.Teams.Count == 0)
+                    {
+                        <tr><td colspan="4" class="tf-muted">No teams yet.</td></tr>
+                    }
+                    @foreach (var team in Model.Teams)
+                    {
+                        <tr>
+                            <td>@team.Name @if (!string.IsNullOrWhiteSpace(team.Description)) { <div class="tf-muted small">@team.Description</div> }</td>
+                            <td>@team.Workspace</td>
+                            <td>
+                                <span class="fw-semibold">@team.Members.Count</span>
+                                @if (team.Members.Count > 0) { <div class="tf-muted small">@string.Join(", ", team.Members)</div> }
+                            </td>
+                            <td class="text-nowrap">@team.CreatedAt.ToString("yyyy-MM-dd")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>

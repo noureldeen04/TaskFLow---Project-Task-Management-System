@@ -23,13 +23,17 @@ namespace TaskFlow_Project_Managment_System.Services
               WorkFlowContext context,
               WorkspaceAccessService workspaceAccess,
               ActivityLogService activityLog,
-              AttachmentStorage attachmentStorage)
+              AttachmentStorage attachmentStorage,
+              SubscriptionService subscriptions)
         {
             _context = context;
             _workspaceAccess = workspaceAccess;
             _activityLog = activityLog;
             _attachmentStorage = attachmentStorage;
+            _subscriptions = subscriptions;
         }
+
+        private readonly SubscriptionService _subscriptions;
           
         public Task<WorkspaceAccess?> GetSelectedAccessAsync() =>
             _selectedAccess ??= ResolveSelectedAccessAsync();
@@ -152,6 +156,12 @@ namespace TaskFlow_Project_Managment_System.Services
             if (!Enum.IsDefined(model.Template))
             {
                 errors[nameof(model.Template)] = "Choose one of the available project templates.";
+                return (null, errors);
+            }
+
+            if (await _subscriptions.CheckProjectLimitAsync(access.WorkspaceId) is { } planLimit)
+            {
+                errors[string.Empty] = planLimit;
                 return (null, errors);
             }
 

@@ -81,7 +81,11 @@
         {
             @await Component.InvokeAsync("UnreadNotifications")
 
-            <div class="tf-user-menu" aria-label="Signed-in user">
+            <a asp-controller="Profile"
+               asp-action="Index"
+               class="tf-user-menu"
+               title="My profile"
+               aria-label="My profile: @signedInUser.FullName">
                 <span class="tf-user-avatar">
                     @(string.IsNullOrWhiteSpace(signedInUser.FullName)
                         ? "U"
@@ -89,7 +93,7 @@
                 </span>
 
                 <span class="tf-user-name">@signedInUser.FullName</span>
-            </div>
+            </a>
 
             <form asp-controller="Account"
                   asp-action="Logout"

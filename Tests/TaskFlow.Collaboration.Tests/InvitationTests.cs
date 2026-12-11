@@ -172,7 +172,6 @@ public sealed class InvitationTests
         await PostForm(fixture, "/WorkSpace/AcceptInvitation", review, fieldsToAccept);
         var member = await context.Users.AsNoTracking().SingleAsync(u => u.Email == InvitedEmail);
         Assert.Equal(10, member.WorkspaceId);
-        Assert.Equal(WorkspaceRole.Member, member.WorkspaceRole);
         Assert.Equal(new[] { SystemRoles.User }, await check.ServiceProvider.GetRequiredService<UserManager<User>>().GetRolesAsync(member));
         Assert.Equal("Accepted", (await context.Set<WorkspaceInvitation>().SingleAsync()).Status);
         Assert.Contains("no longer available", await Follow(fixture, await Send(fixture, link)));
@@ -191,7 +190,6 @@ public sealed class InvitationTests
         var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
         var user = await db.Users.FindAsync(userId);
         user!.WorkspaceId = membership;
-        user.WorkspaceRole = WorkspaceRole.Admin;
         if (ownsInvitedWorkspace) (await db.WorkSpaces.FindAsync(10))!.OwnerId = userId;
         await db.SaveChangesAsync();
         await SignIn(fixture, InvitedEmail);
@@ -201,7 +199,6 @@ public sealed class InvitationTests
         db.ChangeTracker.Clear();
         var after = await db.Users.FindAsync(userId);
         Assert.Equal(membership, after!.WorkspaceId);
-        Assert.Equal(WorkspaceRole.Admin, after.WorkspaceRole);
         Assert.Equal(ownsInvitedWorkspace ? userId : 1, (await db.WorkSpaces.FindAsync(10))!.OwnerId);
         Assert.Equal(expectedStatus, (await db.Set<WorkspaceInvitation>().SingleAsync()).Status);
     }

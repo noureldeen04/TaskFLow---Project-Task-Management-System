@@ -165,6 +165,11 @@ namespace TaskFlow_Project_Managment_System.Extensions
             services.AddScoped<KanbanBL>();
             services.AddScoped<TaskBL>();
             services.AddScoped<TimeTrackingBL>();
+            services.AddScoped<AccountDeletionService>();
+            services.AddScoped<SystemSettingsService>();
+            services.AddScoped<SubscriptionService>();
+            services.AddScoped<AdminDataExportService>();
+            services.AddScoped<AdminPanelService>();
             services.AddScoped<TaskDiscussion>();
             services.AddSingleton<DiscussionContent>();
             services.AddSingleton<AttachmentStorage>();

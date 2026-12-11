@@ -167,6 +167,18 @@
                 <i class="bi bi-gear" aria-hidden="true"></i>
                 <span>Settings</span>
             </a>
+
+            @if (User.IsInRole(TaskFlow_Project_Managment_System.Services.SystemRoles.Admin))
+            {
+                <a asp-controller="Admin"
+                   asp-action="Index"
+                   class="tf-nav-link @(IsActive("Admin") ? "active" : "")"
+                   aria-current="@(IsActive("Admin") ? "page" : null)"
+                   title="Admin Panel">
+                    <i class="bi bi-shield-lock" aria-hidden="true"></i>
+                    <span>Admin Panel</span>
+                </a>
+            }
         </div>
     </nav>
 

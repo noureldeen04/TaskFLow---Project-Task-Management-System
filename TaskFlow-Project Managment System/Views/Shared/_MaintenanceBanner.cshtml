@@ -1,0 +1,10 @@
+@inject TaskFlow_Project_Managment_System.Services.SystemSettingsService SystemSettings
+@{
+    var maintenanceMessage = (await SystemSettings.GetAsync()).MaintenanceMessage;
+}
+@if (!string.IsNullOrWhiteSpace(maintenanceMessage))
+{
+    <div class="alert alert-warning rounded-0 mb-0 py-2 text-center" role="status" data-maintenance-banner>
+        <i class="bi bi-cone-striped me-1" aria-hidden="true"></i>@maintenanceMessage
+    </div>
+}

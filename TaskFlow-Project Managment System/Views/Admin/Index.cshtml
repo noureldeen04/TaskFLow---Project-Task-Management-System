@@ -1,0 +1,120 @@
+@model AdminOverviewViewModel
+@{
+    ViewData["Title"] = "Admin Panel";
+    var usd = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+    var cards = new (string Label, string Value, string Icon)[]
+    {
+        ("Users", Model.Users.ToString("N0"), "bi-people"),
+        ("Workspaces", Model.Workspaces.ToString("N0"), "bi-briefcase"),
+        ("Teams", Model.Teams.ToString("N0"), "bi-diagram-3"),
+        ("Active projects", Model.ActiveProjects.ToString("N0"), "bi-kanban"),
+        ("Active tasks", Model.ActiveTasks.ToString("N0"), "bi-check2-square"),
+        ("Hours tracked", Model.HoursTracked.ToString("N1"), "bi-stopwatch"),
+        ("Storage used", SubscriptionService.FormatBytes(Model.StorageBytes), "bi-hdd"),
+        ("Monthly recurring revenue", Model.MonthlyRecurringRevenue.ToString("C0", usd), "bi-cash-stack")
+    };
+    var maxEvents = Math.Max(1, Model.Months.Max(month => month.ActivityEvents));
+    var maxHours = Math.Max(1m, Model.Months.Max(month => month.HoursTracked));
+}
+
+<div class="container-fluid py-4">
+    <partial name="_AdminNav" />
+
+    <section aria-labelledby="usage-heading" class="mb-4">
+        <h2 id="usage-heading" class="h5">Usage at a glance</h2>
+        <div class="row g-3">
+            @foreach (var card in cards)
+            {
+                <div class="col-6 col-lg-3">
+                    <div class="tf-card p-3 h-100">
+                        <div class="tf-muted small"><i class="bi @card.Icon me-1" aria-hidden="true"></i>@card.Label</div>
+                        <div class="fs-4 fw-semibold" data-admin-stat="@card.Label">@card.Value</div>
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+
+    <div class="row g-3">
+        <section class="col-lg-6" aria-labelledby="accounts-heading">
+            <div class="tf-card p-4 h-100">
+                <h2 id="accounts-heading" class="h5">Accounts and work</h2>
+                <dl class="row mb-0">
+                    <dt class="col-7">Admins</dt><dd class="col-5">@Model.Admins.ToString("N0")</dd>
+                    <dt class="col-7">Locked accounts</dt><dd class="col-5">@Model.LockedUsers.ToString("N0")</dd>
+                    <dt class="col-7">Unverified emails</dt><dd class="col-5">@Model.UnverifiedUsers.ToString("N0")</dd>
+                    <dt class="col-7">Completed tasks</dt><dd class="col-5">@Model.DoneTasks.ToString("N0")</dd>
+                    <dt class="col-7">Overdue tasks</dt><dd class="col-5">@Model.OverdueTasks.ToString("N0")</dd>
+                    <dt class="col-7">Hours tracked, last 30 days</dt><dd class="col-5">@Model.HoursLast30Days.ToString("N1")</dd>
+                </dl>
+            </div>
+        </section>
+
+        <section class="col-lg-6" aria-labelledby="plans-heading">
+            <div class="tf-card p-4 h-100">
+                <h2 id="plans-heading" class="h5">Plans</h2>
+                <dl class="row">
+                    @foreach (var plan in Model.WorkspacesByPlan)
+                    {
+                        <dt class="col-7">@plan.Name workspaces</dt><dd class="col-5">@plan.Count.ToString("N0")</dd>
+                    }
+                    <dt class="col-7">Payments recorded, last 30 days</dt><dd class="col-5">@Model.RevenueLast30Days.ToString("C", usd)</dd>
+                </dl>
+                <p class="tf-muted small mb-0">Monthly recurring revenue counts active (not trial, past-due or cancelled) paid plans at list price.</p>
+            </div>
+        </section>
+
+        <section class="col-lg-8" aria-labelledby="trend-heading">
+            <div class="tf-card p-4 h-100">
+                <h2 id="trend-heading" class="h5">Last six months</h2>
+                <table class="table table-sm align-middle mb-0">
+                    <thead><tr><th scope="col">Month</th><th scope="col">Activity events</th><th scope="col">Hours tracked</th></tr></thead>
+                    <tbody>
+                        @foreach (var month in Model.Months)
+                        {
+                            <tr>
+                                <th scope="row" class="fw-normal text-nowrap">@month.Label</th>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <div class="progress flex-grow-1" style="height: 8px" aria-hidden="true">
+                                            <div class="progress-bar" style="width: @((month.ActivityEvents * 100 / maxEvents))%"></div>
+                                        </div>
+                                        <span class="small">@month.ActivityEvents.ToString("N0")</span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <div class="progress flex-grow-1" style="height: 8px" aria-hidden="true">
+                                            <div class="progress-bar bg-success" style="width: @((int)(month.HoursTracked * 100 / maxHours))%"></div>
+                                        </div>
+                                        <span class="small">@month.HoursTracked.ToString("N1")</span>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="col-lg-4" aria-labelledby="active-heading">
+            <div class="tf-card p-4 h-100">
+                <h2 id="active-heading" class="h5">Most active workspaces</h2>
+                <p class="tf-muted small">Activity events in the last 30 days.</p>
+                @if (Model.MostActiveWorkspaces.Count == 0)
+                {
+                    <p class="tf-muted mb-0">No activity in the last 30 days.</p>
+                }
+                else
+                {
+                    <ol class="mb-0">
+                        @foreach (var workspace in Model.MostActiveWorkspaces)
+                        {
+                            <li>@workspace.Name <span class="tf-muted">(@workspace.Count.ToString("N0"))</span></li>
+                        }
+                    </ol>
+                }
+            </div>
+        </section>
+    </div>
+</div>

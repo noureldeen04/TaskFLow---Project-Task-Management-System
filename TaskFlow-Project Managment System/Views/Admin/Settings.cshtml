@@ -1,0 +1,53 @@
+@model AdminSettingsViewModel
+@{
+    ViewData["Title"] = "Admin Panel · Settings";
+    var usd = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+}
+
+<div class="container-fluid py-4">
+    <partial name="_AdminNav" />
+
+    <section class="tf-card p-4" style="max-width: 760px" aria-labelledby="settings-heading">
+        <h2 id="settings-heading" class="h5">System settings</h2>
+        @if (Model.UpdatedAt is DateTime updated)
+        {
+            <p class="tf-muted small">Last changed @updated.ToString("yyyy-MM-dd HH:mm") UTC.</p>
+        }
+        <form asp-action="Settings" method="post">
+            <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
+
+            <div class="form-check form-switch mb-4">
+                <input asp-for="AllowPublicRegistration" class="form-check-input" role="switch" />
+                <label asp-for="AllowPublicRegistration" class="form-check-label">Allow new sign-ups</label>
+                <div class="form-text">When off, only people with a workspace invitation can create an account.</div>
+            </div>
+
+            <div class="mb-4">
+                <label asp-for="MaxAttachmentSizeMb" class="form-label">Max attachment size (MB)</label>
+                <input asp-for="MaxAttachmentSizeMb" type="number" min="@SystemSettingsService.MinAttachmentSizeMb" max="@SystemSettingsService.MaxAttachmentSizeMb" class="form-control tf-form-control" style="max-width: 160px" />
+                <span asp-validation-for="MaxAttachmentSizeMb" class="text-danger"></span>
+                <div class="form-text">Largest file a task attachment may be, from @SystemSettingsService.MinAttachmentSizeMb to @SystemSettingsService.MaxAttachmentSizeMb MB.</div>
+            </div>
+
+            <div class="mb-4">
+                <label asp-for="MaintenanceMessage" class="form-label">Maintenance banner</label>
+                <textarea asp-for="MaintenanceMessage" class="form-control tf-form-control" rows="2" maxlength="500" placeholder="e.g. TaskFlow will be unavailable on Saturday from 22:00 to 23:00 UTC."></textarea>
+                <span asp-validation-for="MaintenanceMessage" class="text-danger"></span>
+                <div class="form-text">Shown at the top of every page while it is set. Leave empty to hide it.</div>
+            </div>
+
+            <div class="mb-4">
+                <label asp-for="DefaultPlan" class="form-label">Default plan for new workspaces</label>
+                <select asp-for="DefaultPlan" class="form-select tf-form-control" style="max-width: 320px">
+                    @foreach (var plan in SubscriptionService.Plans)
+                    {
+                        <option value="@plan.Plan">@plan.Name (@plan.MonthlyPrice.ToString("C0", usd)/month)</option>
+                    }
+                </select>
+                <span asp-validation-for="DefaultPlan" class="text-danger"></span>
+            </div>
+
+            <button type="submit" class="btn btn-primary">Save settings</button>
+        </form>
+    </section>
+</div>

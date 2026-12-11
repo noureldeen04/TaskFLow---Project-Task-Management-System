@@ -179,6 +179,7 @@ public class AttachmentTests
         Assert.True(await db.Attachments.AnyAsync());
 
         await File.WriteAllTextAsync(path, "restore synthetic test file");
+        await fixture.AssignRoleAsync(2, SystemRoles.Admin); // Deleting a task needs Admin or the workspace Owner.
         using var removed = await fixture.PostAsync("/Task/Delete/1", []);
         Assert.Equal(HttpStatusCode.Redirect, removed.StatusCode);
         Assert.False(await db.Attachments.AnyAsync());
@@ -192,6 +193,13 @@ public class AttachmentTests
         await using var fixture = await CollaborationFixture.CreateAsync(useKestrel: true);
         fixture.App.Configuration["Attachments:MaxFileSizeBytes"] = "32000000";
         fixture.App.Configuration["Attachments:StoragePath"] = fixture.StorageRoot + Path.DirectorySeparatorChar;
+        await using (var settingsScope = fixture.App.Services.CreateAsyncScope())
+        {
+            // The Admin Panel's limit (10 MB by default) applies below the server cap; raise it to 31 MB.
+            var settings = settingsScope.ServiceProvider.GetRequiredService<SystemSettingsService>();
+            var current = await settings.GetAsync();
+            await settings.SaveAsync(current.AllowPublicRegistration, 31, current.MaintenanceMessage, current.DefaultPlan, 1);
+        }
 
         var payload = new byte[size];
         "%PDF-1.7\n"u8.CopyTo(payload);

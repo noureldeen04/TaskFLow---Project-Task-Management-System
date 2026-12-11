@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using TaskFlow_Project_Managment_System.Models;
-using TaskFlow_Project_Managment_System.Models.Enums;
 
 namespace TaskFlow_Project_Managment_System.Data.Configuration
 {
@@ -31,11 +30,6 @@ namespace TaskFlow_Project_Managment_System.Data.Configuration
                 .HasForeignKey(user => user.WorkspaceId)
                 .IsRequired(false)
                 .OnDelete(DeleteBehavior.Restrict);
-
-            builder.Property(user => user.WorkspaceRole)
-                .HasConversion<int>()
-                .IsRequired()
-                .HasDefaultValue(WorkspaceRole.Member);
         }
     }
 }

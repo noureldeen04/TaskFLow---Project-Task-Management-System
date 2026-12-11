@@ -34,6 +34,7 @@ else
         ("Overdue", Model.Overview.OverdueTasks, "bi-clock-history", "danger"),
         ("Active projects", Model.Overview.ActiveProjects, "bi-kanban", "primary")
     };
+    var statusByProject = Model.StatusByProject;
 
     <div class="dashboard" data-dashboard data-preferences-key="taskflow-dashboard:@(Model.UserId):@(Model.WorkspaceId)">
         <header class="dashboard-header">
@@ -76,23 +77,41 @@ else
             <section id="task-status" class="tf-card dashboard-widget" data-widget aria-labelledby="task-status-heading">
                 <header>
                     <h2 id="task-status-heading">Tasks by status</h2>
-                    <p>Current status across active tasks.</p>
+                    <p>@(statusByProject.OnlyMine ? "Your assigned tasks in the selected project." : "Active tasks in the selected project.")</p>
                 </header>
-                @if (Model.Overview.TotalTasks == 0)
+                @if (statusByProject.Projects.Count == 0)
                 {
-                    <p class="dashboard-empty"><i class="bi bi-pie-chart" aria-hidden="true"></i> No active tasks yet.</p>
+                    <p class="dashboard-empty"><i class="bi bi-pie-chart" aria-hidden="true"></i> @(statusByProject.OnlyMine ? "No tasks are assigned to you yet." : "No active projects yet.")</p>
                 }
                 else
+                {
+                    <form method="get" action="@Url.Action("Index")#task-status" class="mb-3">
+                        <input type="hidden" name="overduePage" value="@Model.Overdue.Page" />
+                        <label for="status-project" class="form-label">Project</label>
+                        <select id="status-project" name="statusProjectId" class="form-select tf-form-control" onchange="this.form.submit()">
+                            @foreach (var project in statusByProject.Projects)
+                            {
+                                <option value="@project.Id" selected="@(project.Id == statusByProject.SelectedProjectId)">@project.Name</option>
+                            }
+                        </select>
+                        <noscript><button type="submit" class="btn tf-btn-outline btn-sm mt-2">Show</button></noscript>
+                    </form>
+                }
+                @if (statusByProject.Projects.Count > 0 && statusByProject.TotalTasks == 0)
+                {
+                    <p class="dashboard-empty"><i class="bi bi-pie-chart" aria-hidden="true"></i> This project has no active tasks yet.</p>
+                }
+                else if (statusByProject.TotalTasks > 0)
                 {
                     <div class="dashboard-status-body">
                         <div class="dashboard-status-plot" data-chart-container hidden>
                             <canvas data-status-chart aria-hidden="true"></canvas>
                             <div class="dashboard-status-total" aria-hidden="true">
-                                <strong>@Model.Overview.TotalTasks.ToString("N0")</strong><span>Tasks</span>
+                                <strong>@statusByProject.TotalTasks.ToString("N0")</strong><span>Tasks</span>
                             </div>
                         </div>
                         <ul class="dashboard-status-list" aria-label="Task status counts and percentages">
-                            @foreach (var status in Model.TaskStatuses)
+                            @foreach (var status in statusByProject.Statuses)
                             {
                                 <li data-status-row data-label="@status.Name" data-count="@status.Count">
                                     <span class="dashboard-legend-label"><span class="dashboard-swatch" data-status="@status.Status" aria-hidden="true"></span>@status.Name</span>
@@ -210,12 +229,12 @@ else
                         <nav class="dashboard-pagination" aria-label="Overdue task pages">
                             @if (Model.Overdue.Page > 1)
                             {
-                                <a asp-action="Index" asp-route-overduePage="@(Model.Overdue.Page - 1)" asp-fragment="overdue-tasks" class="btn tf-btn-outline btn-sm">Previous</a>
+                                <a asp-action="Index" asp-route-overduePage="@(Model.Overdue.Page - 1)" asp-route-statusProjectId="@statusByProject.SelectedProjectId" asp-fragment="overdue-tasks" class="btn tf-btn-outline btn-sm">Previous</a>
                             }
                             <span>Page @Model.Overdue.Page of @Model.Overdue.PageCount</span>
                             @if (Model.Overdue.Page < Model.Overdue.PageCount)
                             {
-                                <a asp-action="Index" asp-route-overduePage="@(Model.Overdue.Page + 1)" asp-fragment="overdue-tasks" class="btn tf-btn-outline btn-sm">Next</a>
+                                <a asp-action="Index" asp-route-overduePage="@(Model.Overdue.Page + 1)" asp-route-statusProjectId="@statusByProject.SelectedProjectId" asp-fragment="overdue-tasks" class="btn tf-btn-outline btn-sm">Next</a>
                             }
                         </nav>
                     }

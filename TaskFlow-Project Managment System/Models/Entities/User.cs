@@ -1,5 +1,4 @@
 ﻿using TaskFlow_Project_Managment_System.Models.Entities;
-using TaskFlow_Project_Managment_System.Models.Enums;
 
 using Microsoft.AspNetCore.Identity;
 
@@ -28,9 +27,6 @@ namespace TaskFlow_Project_Managment_System.Models
             = new List<Comments>();
         public ICollection<TeamMember> TeamMemberships { get; set; }
             = new List<TeamMember>();
-
-        public WorkspaceRole WorkspaceRole { get; set; }
-            = WorkspaceRole.Member;
 
         public ICollection<Attachment> UploadedAttachments { get; set; }
             = new List<Attachment>();

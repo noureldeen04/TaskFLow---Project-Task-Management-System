@@ -4,6 +4,7 @@
 @model AllTask
 @inject WorkspaceAccessService WorkspaceAccess
 @inject AttachmentStorage AttachmentStorage
+@inject SystemSettingsService SystemSettings
 @{
     var canUpload = !Model.IsArchived && !Model.projects.IsArchived && !Model.BoardColumn.IsArchived
         && !Model.BoardColumn.Board.IsArchived;
@@ -75,7 +76,7 @@
                 <button type="submit" class="btn tf-btn-outline">Upload attachment</button>
             </div>
             <small id="attachment-limits" class="d-block tf-muted mt-2">
-                @((AttachmentStorage.MaxFileSize / 1_048_576d).ToString("0.##")) MB per file. @string.Join(", ", allowedExtensions).
+                @((await SystemSettings.GetMaxAttachmentBytesAsync() / 1_048_576d).ToString("0.##")) MB per file. @string.Join(", ", allowedExtensions).
             </small>
         </form>
     }

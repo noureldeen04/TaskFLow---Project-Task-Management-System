@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using TaskFlow_Project_Managment_System.Data.Context;
 using TaskFlow_Project_Managment_System.Models;
-using TaskFlow_Project_Managment_System.Models.Enums;
 using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow.Collaboration.Tests;
@@ -21,11 +20,15 @@ public sealed class IdentityRoleTests
         await SystemRoles.InitializeAsync(fixture.App.Services.GetRequiredService<IServiceScopeFactory>());
 
         var roles = await db.Roles.AsNoTracking().OrderBy(role => role.Name).ToListAsync();
-        Assert.Equal(new[] { "Admin", "User" }, roles.Select(role => role.Name));
+        Assert.Equal(new[] { "Admin", "Owner", "User" }, roles.Select(role => role.Name));
         Assert.Equal(original, roles.Select(role => role.Id));
-        Assert.Empty(await db.UserRoles.ToListAsync());
+        // Only the two workspace owners (users 1 and 4) hold a role, Owner, and it is not duplicated.
+        var ownerRoleId = roles.Single(role => role.Name == SystemRoles.Owner).Id;
+        var links = await db.UserRoles.AsNoTracking().OrderBy(link => link.UserId).ToListAsync();
+        Assert.Equal(new[] { 1, 4 }, links.Select(link => link.UserId));
+        Assert.All(links, link => Assert.Equal(ownerRoleId, link.RoleId));
         Assert.Equal(1, (await db.WorkSpaces.FindAsync(10))!.OwnerId);
-        Assert.Equal(WorkspaceRole.Admin, (await db.Users.FindAsync(3))!.WorkspaceRole);
+        Assert.Equal(10, (await db.Users.FindAsync(3))!.WorkspaceId);
     }
 
     [Fact]

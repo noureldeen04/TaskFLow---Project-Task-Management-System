@@ -26,6 +26,7 @@ public sealed class AccountController(
     OtpRequestRateLimiter otpRateLimiter,
     WorkspaceAccessService workspaceAccess,
     WorkspaceInvitationService invitations,
+    SystemSettingsService systemSettings,
     IWebHostEnvironment environment,
     ILogger<AccountController> logger) : Controller
 {
@@ -70,7 +71,8 @@ public sealed class AccountController(
             return RedirectToAction(nameof(WorkSpaceController.OpenInvitation), "WorkSpace", new { token = invitationToken });
         if (User.Identity?.IsAuthenticated == true)
             return await RedirectAuthenticatedUserAsync();
-        if (!invited && InvitationToken is null) return View(new RegisterViewModel());
+        if (!invited && InvitationToken is null)
+            return (await systemSettings.GetAsync()).AllowPublicRegistration ? View(new RegisterViewModel()) : View("RegistrationClosed");
 
         var invitation = await invitations.FindPendingAsync(InvitationToken, HttpContext.RequestAborted);
         if (invitation is null) return ReviewInvitation();
@@ -95,6 +97,11 @@ public sealed class AccountController(
             BindInvitedEmail(model.Email, invitation.Email);
             model.Email = invitation.Email;
         }
+        else if (!(await systemSettings.GetAsync()).AllowPublicRegistration)
+        {
+            // Sign-ups are closed: only people with a workspace invitation can create an account.
+            return View("RegistrationClosed");
+        }
 
         if (!ModelState.IsValid) return View(model);
 
@@ -114,8 +121,7 @@ public sealed class AccountController(
             UserName = model.Email,
             Email = model.Email,
             FullName = model.FullName,
-            EmailConfirmed = false,
-            WorkspaceRole = WorkspaceRole.Member
+            EmailConfirmed = false
         };
         var createResult = await CreateRegisteredUserAsync(user, model.Password);
         if (!createResult.Succeeded)

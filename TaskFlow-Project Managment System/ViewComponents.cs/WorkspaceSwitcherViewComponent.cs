@@ -10,7 +10,7 @@ namespace TaskFlow_Project_Managment_System.ViewComponents
     {
         public async Task<IViewComponentResult> InvokeAsync()
         {
-            if (!await workspaceAccess.IsCurrentUserWorkspaceOwnerAsync())
+            if (!HttpContext.User.IsInRole(SystemRoles.Owner))
                 return View(new WorkspaceSwitcherViewModel
                 {
                     MembershipWorkspaceName = await workspaceAccess.GetMembershipWorkspaceNameAsync()

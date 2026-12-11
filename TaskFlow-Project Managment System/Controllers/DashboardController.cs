@@ -11,7 +11,8 @@ public sealed class DashboardController(
     WorkspaceAccessService workspaceAccess, DashboardBL dashboard, ILogger<DashboardController> logger) : Controller
 {
     [HttpGet]
-    public async Task<IActionResult> Index(int overduePage = 1, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> Index(int overduePage = 1, int? statusProjectId = null,
+        CancellationToken cancellationToken = default)
     {
         if (!ModelState.IsValid || overduePage < 1) return BadRequest();
         int? workspaceId = null;
@@ -21,7 +22,7 @@ public sealed class DashboardController(
             workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
             if (workspaceId is null) return RedirectToAction(nameof(WorkSpaceController.Index), "WorkSpace");
 
-            var model = await dashboard.GetAsync(workspaceId.Value, userId, overduePage, cancellationToken);
+            var model = await dashboard.GetAsync(workspaceId.Value, userId, overduePage, statusProjectId, cancellationToken);
             return model is null ? RedirectToAction(nameof(WorkSpaceController.Index), "WorkSpace") : View(model);
         }
         catch (DbException exception) when (!cancellationToken.IsCancellationRequested)

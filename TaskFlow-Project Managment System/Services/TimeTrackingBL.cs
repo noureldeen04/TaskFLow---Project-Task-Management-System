@@ -175,12 +175,14 @@ public async Task<bool> StopTimerAsync()
     }
 
     // 4. Get Active Timer
+    // Returns the user's running timer wherever it is. Starting a timer is blocked while any timer runs
+    // (StartTimerAsync) and StopTimerAsync stops it in any workspace, so hiding a timer whose task was
+    // archived or lives in another workspace would leave the user unable to stop it or start a new one.
     public async Task<TimeEntry?> GetActiveTimerAsync()
     {
         var userId = await workspaceAccess.GetCurrentUserIdAsync();
-        var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
 
-        if (userId is null || workspaceId is null)
+        if (userId is null)
             return null;
 
         return await db.TimeEntries
@@ -188,12 +190,7 @@ public async Task<bool> StopTimerAsync()
             .Include(entry => entry.Task)
             .Where(entry =>
                 entry.UserId == userId.Value &&
-                entry.EndTime == null &&
-                entry.Task.projects.WorkspaceId == workspaceId &&
-                !entry.Task.IsArchived &&
-                !entry.Task.projects.IsArchived &&
-                !entry.Task.BoardColumn.IsArchived &&
-                !entry.Task.BoardColumn.Board.IsArchived)
+                entry.EndTime == null)
             .FirstOrDefaultAsync();
     }
 

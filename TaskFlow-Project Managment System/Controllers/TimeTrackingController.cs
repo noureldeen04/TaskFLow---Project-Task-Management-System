@@ -49,10 +49,11 @@ public class TimeTrackingController(
     public async Task<IActionResult> StartTimer(int taskId)
     {
         if (taskId <= 0)
-            return BadRequest();
+            return Failure("Choose a task to start the timer.");
 
         if (!await timeTrackingBL.StartTimerAsync(taskId))
-            return BadRequest("Unable to start timer. Check task assignment or active timer.");
+            return Failure("The timer could not be started. You can only track tasks assigned to you, " +
+                           "and only one timer can run at a time.");
 
         TempData["SuccessMessage"] = "Timer started successfully.";
 
@@ -64,51 +65,48 @@ public class TimeTrackingController(
     public async Task<IActionResult> StopTimer()
     {
         if (!await timeTrackingBL.StopTimerAsync())
-            return BadRequest("No active timer found.");
+            return Failure("There is no running timer to stop.");
 
         TempData["SuccessMessage"] = "Timer stopped successfully.";
 
         return RedirectToAction(nameof(Index));
     }
 
-    // Add Manual Time Entry
-    
-[HttpPost, ValidateAntiForgeryToken]
-public async Task<IActionResult> AddManualEntry(
-    int taskId,
-    DateTime startTime,
-    DateTime endTime,
-    string? description,
-    int utcOffsetMinutes)
-{
-    if (!ModelState.IsValid || taskId <= 0)
-        return BadRequest();
-
-    if (utcOffsetMinutes is < -840 or > 840)
-        return BadRequest("Invalid time zone offset.");
-
-    var userOffset = TimeSpan.FromMinutes(-utcOffsetMinutes);
-
-    var startUtc = new DateTimeOffset(
-        DateTime.SpecifyKind(startTime, DateTimeKind.Unspecified),
-        userOffset).UtcDateTime;
-
-    var endUtc = new DateTimeOffset(
-        DateTime.SpecifyKind(endTime, DateTimeKind.Unspecified),
-        userOffset).UtcDateTime;
-
-    if (!await timeTrackingBL.AddManualTimeEntryAsync(
-        taskId, startUtc, endUtc, description))
+    // Add Manual Time Entry. Start and end are typed in the browser's local time; utcOffsetMinutes
+    // (from JavaScript's getTimezoneOffset) converts them to UTC.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddManualEntry(
+        int taskId,
+        DateTime? startTime,
+        DateTime? endTime,
+        string? description,
+        int? utcOffsetMinutes)
     {
-        return BadRequest(
-            "Unable to add time entry. Check the task and time range.");
+        if (taskId <= 0 || startTime is null || endTime is null)
+            return Failure("Choose a task and enter both a start and an end time.");
+
+        if (utcOffsetMinutes is not (>= -840 and <= 840))
+            return Failure("Your time zone could not be detected. Reload the page and try again.");
+
+        var userOffset = TimeSpan.FromMinutes(-utcOffsetMinutes.Value);
+        var startUtc = new DateTimeOffset(DateTime.SpecifyKind(startTime.Value, DateTimeKind.Unspecified), userOffset).UtcDateTime;
+        var endUtc = new DateTimeOffset(DateTime.SpecifyKind(endTime.Value, DateTimeKind.Unspecified), userOffset).UtcDateTime;
+
+        if (!await timeTrackingBL.AddManualTimeEntryAsync(taskId, startUtc, endUtc, description))
+            return Failure("The time entry could not be added. The end must be after the start and not in the future, " +
+                           "the task must be assigned to you, and the time must not overlap another entry.");
+
+        TempData["SuccessMessage"] = "Manual time entry added successfully.";
+
+        return RedirectToAction(nameof(Index));
     }
 
-    TempData["SuccessMessage"] =
-        "Manual time entry added successfully.";
-
-    return RedirectToAction(nameof(Index));
-}
+    // Shows the reason on the Time Tracking page instead of a bare 400 page.
+    private RedirectToActionResult Failure(string message)
+    {
+        TempData["ErrorMessage"] = message;
+        return RedirectToAction(nameof(Index));
+    }
 
 
     // Time Tracking Reports

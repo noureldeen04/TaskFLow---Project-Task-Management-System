@@ -39,6 +39,14 @@
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
         </div>
     }
+    @if (TempData["ErrorMessage"] is string errorMessage)
+    {
+        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+            <i class="bi bi-exclamation-triangle me-2"></i>
+            @errorMessage
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    }
 
     <!-- Active Timer -->
     <div class="tf-card p-4 mb-4">
@@ -72,7 +80,7 @@
 
                 <div class="display-4 fw-semibold mb-4"
                      id="timer-display"
-                     data-start-time="@activeTimer.StartTime.ToString("O")">
+                     data-start-time="@DateTime.SpecifyKind(activeTimer.StartTime, DateTimeKind.Utc).ToString("O")">
                     00:00:00
                 </div>
 
@@ -306,48 +314,32 @@
 @section Scripts {
     <script>
         (() => {
+            // Live clock for the running timer. data-start-time is UTC (ends with "Z").
             const timerDisplay = document.getElementById("timer-display");
+            if (timerDisplay) {
+                const startTime = new Date(timerDisplay.dataset.startTime).getTime();
 
-            if (!timerDisplay) return;
+                function updateTimer() {
+                    const elapsedSeconds = Math.max(0, Math.floor((Date.now() - startTime) / 1000));
+                    const hours = Math.floor(elapsedSeconds / 3600);
+                    const minutes = Math.floor((elapsedSeconds % 3600) / 60);
+                    const seconds = elapsedSeconds % 60;
+                    timerDisplay.textContent = [hours, minutes, seconds]
+                        .map(value => String(value).padStart(2, "0")).join(":");
+                }
 
-            const startTime = new Date(
-                timerDisplay.dataset.startTime
-            ).getTime();
-
-            function updateTimer() {
-                const elapsedSeconds = Math.max(
-                    0,
-                    Math.floor((Date.now() - startTime) / 1000)
-                );
-
-                const hours = Math.floor(elapsedSeconds / 3600);
-                const minutes = Math.floor((elapsedSeconds % 3600) / 60);
-                const seconds = elapsedSeconds % 60;
-
-                timerDisplay.textContent = [
-                    hours,
-                    minutes,
-                    seconds
-                ].map(value => String(value).padStart(2, "0")).join(":");
+                updateTimer();
+                setInterval(updateTimer, 1000);
             }
-             // Set the user's local UTC offset for manual time entries.
-}
 
-            updateTimer();
-            setInterval(updateTimer, 1000);
+            // Manual entries are typed in local time; send the browser's UTC offset so the server can convert them.
+            const offsetInput = document.getElementById("utcOffsetMinutes");
+            if (offsetInput) {
+                offsetInput.value = new Date().getTimezoneOffset();
+                offsetInput.form.addEventListener("submit", () => {
+                    offsetInput.value = new Date().getTimezoneOffset();
+                });
+            }
         })();
-        const manualEntryForm = document.querySelector(
-    'form[action*="AddManualEntry"]'
-);
-
-if (manualEntryForm) {
-    manualEntryForm.addEventListener("submit", function () {
-        const offsetInput = document.getElementById("utcOffsetMinutes");
-
-        if (offsetInput) {
-            offsetInput.value = new Date().getTimezoneOffset();
-        }
-    });
-}
     </script>
 }
