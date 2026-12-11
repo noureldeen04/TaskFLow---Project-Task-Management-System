@@ -35,24 +35,35 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
         return await taskBL.PopulateChoicesAsync(model) ? View("Form", model) : NotFound();
     }
 
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(TaskFormViewModel model)
-    {
-        model.Id = null;
-        if (!ModelState.IsValid)
-        {
-            return await taskBL.PopulateChoicesAsync(model) ? View("Form", model) : NotFound();
-        }
+            [HttpPost, ValidateAntiForgeryToken]
+            public async Task<IActionResult> Create(TaskFormViewModel model)
+            {
+                model.Id = null;
+                if (!ModelState.IsValid)
+                {
+                    return await taskBL.PopulateChoicesAsync(model) ? View("Form", model) : NotFound();
+                }
 
-        var errors = await taskBL.SaveAsync(model, isEdit: false);
-        if (errors is null) return NotFound();
-        if (errors.Count > 0)
+                var errors = await taskBL.SaveAsync(model, isEdit: false);
+                if (errors is null) return NotFound();
+                if (errors.Count > 0)
+                {
+                    AddServiceErrors(errors);
+                    return await taskBL.PopulateChoicesAsync(model) ? View("Form", model) : NotFound();
+                }
+                if (model.Attachment is not null)
         {
-            AddServiceErrors(errors);
-            return await taskBL.PopulateChoicesAsync(model) ? View("Form", model) : NotFound();
+            var upload = await taskBL.UploadAttachmentAsync(model.Id!.Value, model.Attachment);
+
+            if (!upload.Found) return NotFound();
+
+            if (upload.Error is string error)
+                TempData["AttachmentError"] = error;
+            else
+                TempData["AttachmentSuccess"] = "Attachment uploaded.";
         }
-        return RedirectToAction(nameof(Details), new { id = model.Id });
-    }
+                return RedirectToAction(nameof(Details), new { id = model.Id });
+            }
 
     [HttpGet]
     public async Task<IActionResult> Edit(int id)
@@ -70,7 +81,22 @@ public class TaskController(TaskBL taskBL, WorkspaceAccessService workspaceAcces
         {
             var errors = await taskBL.SaveAsync(model, isEdit: true);
             if (errors is null) return NotFound();
-            if (errors.Count == 0) return RedirectToAction(nameof(Details), new { id });
+            if (errors.Count == 0)
+{
+    if (model.Attachment is not null)
+    {
+        var upload = await taskBL.UploadAttachmentAsync(id, model.Attachment);
+
+        if (!upload.Found) return NotFound();
+
+        if (upload.Error is string error)
+            TempData["AttachmentError"] = error;
+        else
+            TempData["AttachmentSuccess"] = "Attachment uploaded.";
+    }
+
+    return RedirectToAction(nameof(Details), new { id });
+}
             AddServiceErrors(errors);
         }
 

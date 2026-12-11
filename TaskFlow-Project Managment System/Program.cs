@@ -105,7 +105,6 @@ namespace TaskFlow_Project_Managment_System
             builder.Services.AddSingleton<OtpRequestRateLimiter>();
             builder.Services.AddScoped<EmailOtpService>();
             builder.Services.AddScoped<PasswordRecoveryService>();
-
             builder.Services.AddHttpContextAccessor();
             builder.Services.AddScoped<WorkspaceAccessService>();
             builder.Services.AddScoped<ActivityLogService>();
@@ -113,10 +112,10 @@ namespace TaskFlow_Project_Managment_System
             builder.Services.AddHostedService<DueDateReminderBackgroundService>();
             builder.Services.AddHostedService<NotificationDigestBackgroundService>();
             builder.Services.AddScoped<WorkspaceInvitationService>();
-
             builder.Services.AddScoped<ProjectBL>();
             builder.Services.AddScoped<KanbanBL>();
             builder.Services.AddScoped<TaskBL>();
+            builder.Services.AddScoped<TimeTrackingBL>();
             builder.Services.AddScoped<TaskDiscussion>();
             builder.Services.AddSingleton<DiscussionContent>();
             builder.Services.AddSingleton<AttachmentStorage>();
@@ -125,6 +124,7 @@ namespace TaskFlow_Project_Managment_System
             builder.Services.AddScoped<GanttBL>();
             builder.Services.AddSingleton<BoardPresenceTracker>();
             var app = builder.Build();
+
 
             if (!app.Environment.IsDevelopment())
             {

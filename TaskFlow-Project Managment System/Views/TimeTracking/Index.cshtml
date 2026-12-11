@@ -1,0 +1,353 @@
+
+@using TaskFlow_Project_Managment_System.Models.Entities
+@{
+    ViewData["Title"] = "Time Tracking";
+
+    var activeTimer = ViewBag.ActiveTimer as TimeEntry;
+    var timeEntries = ViewBag.TimeEntries as IReadOnlyList<TimeEntry>
+        ?? Array.Empty<TimeEntry>();
+
+    var assignedTasks = ViewBag.AssignedTasks as IReadOnlyList<AllTask>
+        ?? Array.Empty<AllTask>();
+}
+
+<div class="container-fluid py-4">
+
+    <!-- Page Header -->
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+        <div>
+            <h1 class="tf-page-heading">Time Tracking</h1>
+            <p class="tf-page-subtitle">
+                Track your work time and review your productivity.
+            </p>
+        </div>
+
+        <a asp-controller="TimeTracking"
+           asp-action="Reports"
+           class="btn tf-btn-outline">
+            <i class="bi bi-bar-chart me-1"></i>
+            View Reports
+        </a>
+    </div>
+
+    <!-- Success Message -->
+    @if (TempData["SuccessMessage"] is string successMessage)
+    {
+        <div class="alert alert-success alert-dismissible fade show" role="alert">
+            <i class="bi bi-check-circle me-2"></i>
+            @successMessage
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    }
+
+    <!-- Active Timer -->
+    <div class="tf-card p-4 mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3">
+            <div>
+                <h5 class="mb-1">Timer</h5>
+                <p class="text-secondary mb-0">
+                    Track the time you spend working on a task.
+                </p>
+            </div>
+
+            @if (activeTimer is not null)
+            {
+                <span class="badge bg-success">
+                    <i class="bi bi-record-circle me-1"></i>
+                    Timer Running
+                </span>
+            }
+            else
+            {
+                <span class="badge bg-secondary">Not Running</span>
+            }
+        </div>
+
+        @if (activeTimer is not null)
+        {
+            <div class="p-4 rounded-3 bg-body-tertiary text-center">
+                <div class="text-secondary mb-2">Currently tracking</div>
+
+                <h5 class="mb-3">@activeTimer.Task.Title</h5>
+
+                <div class="display-4 fw-semibold mb-4"
+                     id="timer-display"
+                     data-start-time="@activeTimer.StartTime.ToString("O")">
+                    00:00:00
+                </div>
+
+                <form asp-controller="TimeTracking"
+                      asp-action="StopTimer"
+                      method="post">
+                    <button type="submit" class="btn btn-danger px-4">
+                        <i class="bi bi-stop-fill me-1"></i>
+                        Stop Timer
+                    </button>
+                </form>
+            </div>
+        }
+        else
+        {
+            @if (assignedTasks.Count > 0)
+            {
+                <form asp-controller="TimeTracking"
+                      asp-action="StartTimer"
+                      method="post"
+                      class="row g-3 align-items-end">
+
+                    <div class="col-md-9">
+                        <label for="taskId" class="form-label">Select Task</label>
+
+                        <select id="taskId"
+                                name="taskId"
+                                class="form-select tf-form-control"
+                                required>
+                            <option value="">Choose a task...</option>
+
+                            @foreach (var task in assignedTasks)
+                            {
+                                <option value="@task.Id">
+                                    @task.projects.Name · @task.Title
+                                </option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="col-md-3">
+                        <button type="submit" class="btn tf-btn-primary w-100">
+                            <i class="bi bi-play-fill me-1"></i>
+                            Start Timer
+                        </button>
+                    </div>
+                </form>
+            }
+            else
+            {
+                <div class="tf-empty-state">
+                    <i class="bi bi-clipboard-check fs-2 d-block mb-2"></i>
+                    No assigned tasks available for time tracking.
+                </div>
+            }
+        }
+    </div>
+
+    <!-- Manual Time Entry -->
+    <div class="tf-card p-4 mb-4">
+        <h5 class="mb-1">Add Manual Time Entry</h5>
+        <p class="text-secondary mb-4">
+            Record work time if you forgot to start the timer.
+        </p>
+
+        @if (assignedTasks.Count > 0)
+        {
+            <form asp-controller="TimeTracking"
+                  asp-action="AddManualEntry"
+                  method="post">
+
+                  <input type="hidden"
+            id="utcOffsetMinutes"
+            name="utcOffsetMinutes" />
+
+                <div class="row g-3">
+
+                    <div class="col-md-6">
+                        <label for="manualTaskId" class="form-label">Task</label>
+
+                        <select id="manualTaskId"
+                                name="taskId"
+                                class="form-select tf-form-control"
+                                required>
+                            <option value="">Choose a task...</option>
+
+                            @foreach (var task in assignedTasks)
+                            {
+                                <option value="@task.Id">
+                                    @task.projects.Name · @task.Title
+                                </option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label for="description" class="form-label">
+                            Description
+                        </label>
+
+                        <input type="text"
+                               id="description"
+                               name="description"
+                               maxlength="1000"
+                               class="form-control tf-form-control"
+                               placeholder="What did you work on?" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label for="startTime" class="form-label">Start Time</label>
+
+                        <input type="datetime-local"
+                               id="startTime"
+                               name="startTime"
+                               class="form-control tf-form-control"
+                               required />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label for="endTime" class="form-label">End Time</label>
+
+                        <input type="datetime-local"
+                               id="endTime"
+                               name="endTime"
+                               class="form-control tf-form-control"
+                               required />
+                    </div>
+
+                    <div class="col-12">
+                        <button type="submit" class="btn tf-btn-primary">
+                            <i class="bi bi-plus-lg me-1"></i>
+                            Add Time Entry
+                        </button>
+                    </div>
+
+                </div>
+            </form>
+        }
+        else
+        {
+            <div class="tf-empty-state">
+                No assigned tasks available.
+            </div>
+        }
+    </div>
+
+    <!-- Time Entries History -->
+    <div class="tf-card p-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <div>
+                <h5 class="mb-1">My Time Entries</h5>
+                <p class="text-secondary mb-0">
+                    Your recorded work sessions.
+                </p>
+            </div>
+
+            <a asp-controller="TimeTracking"
+               asp-action="ExportTimesheet"
+               class="btn tf-btn-outline">
+                <i class="bi bi-download me-1"></i>
+                Export CSV
+            </a>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table tf-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Task</th>
+                        <th>Start Time</th>
+                        <th>End Time</th>
+                        <th>Duration</th>
+                        <th>Type</th>
+                        <th>Description</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @foreach (var entry in timeEntries)
+                    {
+                        var duration = entry.EndTime.HasValue
+                            ? (entry.EndTime.Value - entry.StartTime).TotalHours
+                            : (DateTime.UtcNow - entry.StartTime).TotalHours;
+
+                        <tr>
+                            <td class="fw-semibold">@entry.Task.Title</td>
+
+                            <td>
+                                @entry.StartTime.ToLocalTime().ToString("MMM d, yyyy HH:mm")
+                            </td>
+
+                            <td>
+                                @(entry.EndTime?.ToLocalTime().ToString("MMM d, yyyy HH:mm")
+                                    ?? "In progress")
+                            </td>
+
+                            <td>@duration.ToString("F2") hrs</td>
+
+                            <td>
+                                @if (entry.IsManualEntry)
+                                {
+                                    <span class="badge bg-info text-dark">Manual</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-primary">Timer</span>
+                                }
+                            </td>
+
+                            <td>@(entry.Description ?? "—")</td>
+                        </tr>
+                    }
+
+                    @if (timeEntries.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="6">
+                                <div class="tf-empty-state">
+                                    No time entries recorded yet.
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+</div>
+
+@section Scripts {
+    <script>
+        (() => {
+            const timerDisplay = document.getElementById("timer-display");
+
+            if (!timerDisplay) return;
+
+            const startTime = new Date(
+                timerDisplay.dataset.startTime
+            ).getTime();
+
+            function updateTimer() {
+                const elapsedSeconds = Math.max(
+                    0,
+                    Math.floor((Date.now() - startTime) / 1000)
+                );
+
+                const hours = Math.floor(elapsedSeconds / 3600);
+                const minutes = Math.floor((elapsedSeconds % 3600) / 60);
+                const seconds = elapsedSeconds % 60;
+
+                timerDisplay.textContent = [
+                    hours,
+                    minutes,
+                    seconds
+                ].map(value => String(value).padStart(2, "0")).join(":");
+            }
+             // Set the user's local UTC offset for manual time entries.
+}
+
+            updateTimer();
+            setInterval(updateTimer, 1000);
+        })();
+        const manualEntryForm = document.querySelector(
+    'form[action*="AddManualEntry"]'
+);
+
+if (manualEntryForm) {
+    manualEntryForm.addEventListener("submit", function () {
+        const offsetInput = document.getElementById("utcOffsetMinutes");
+
+        if (offsetInput) {
+            offsetInput.value = new Date().getTimezoneOffset();
+        }
+    });
+}
+    </script>
+}
