@@ -12,6 +12,18 @@
         "Application__PublicBaseUrl": "http://localhost:5200",
         "DataProtection__KeysPath": ".local/DataProtection-Keys"
       }
+    },
+    "https": {
+      "commandName": "Project",
+      "dotnetRunMessages": true,
+      "launchBrowser": true,
+      "launchUrl": "Home/Index",
+      "applicationUrl": "https://localhost:7200;http://localhost:5200",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "Application__PublicBaseUrl": "https://localhost:7200",
+        "DataProtection__KeysPath": ".local/DataProtection-Keys"
+      }
     }
   }
 }
