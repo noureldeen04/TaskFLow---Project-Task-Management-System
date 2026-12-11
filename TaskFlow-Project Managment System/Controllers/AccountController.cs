@@ -123,7 +123,8 @@ public sealed class AccountController(
             FullName = model.FullName,
             EmailConfirmed = false
         };
-        var createResult = await CreateRegisteredUserAsync(user, model.Password);
+        var registrationRole = model.Invited ? SystemRoles.User : SystemRoles.Owner;
+        var createResult = await CreateRegisteredUserAsync(user, model.Password, registrationRole);
         if (!createResult.Succeeded)
         {
             if (createResult.Errors.Any(error => error.Code is "DuplicateEmail" or "DuplicateUserName"))
@@ -139,7 +140,7 @@ public sealed class AccountController(
         return RedirectToAction(nameof(VerifyEmail), new { ticket = CreateVerifyTicket(model.Email, model.Invited) });
     }
 
-    private async Task<IdentityResult> CreateRegisteredUserAsync(User user, string password)
+    private async Task<IdentityResult> CreateRegisteredUserAsync(User user, string password, string registrationRole)
     {
         await using var transaction = await db.Database.BeginTransactionAsync();
         try
@@ -156,7 +157,7 @@ public sealed class AccountController(
 
         try
         {
-            var assignment = await userManager.AddToRoleAsync(user, SystemRoles.User);
+            var assignment = await userManager.AddToRoleAsync(user, registrationRole);
             if (assignment.Succeeded)
             {
                 await transaction.CommitAsync();

@@ -121,31 +121,27 @@ internal static class SystemRoles
                 $"Could not initialize Identity role '{name}': {string.Join(", ", result.Errors.Select(error => error.Description))}");
         }
 
-        await SyncOwnerRolesAsync(scopes);
+        await BackfillOwnerRolesAsync(scopes);
     }
 
-    // Brings the Owner role in line with workspace ownership, e.g. for owners who existed before the role.
-    private static async Task SyncOwnerRolesAsync(IServiceScopeFactory scopes)
+    // Older workspace owners may predate the role. Public signups can hold it before creating a workspace.
+    private static async Task BackfillOwnerRolesAsync(IServiceScopeFactory scopes)
     {
         await using var scope = scopes.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
         var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
 
-        var ownerIds = await db.WorkSpaces.Select(workspace => workspace.OwnerId).Distinct().ToListAsync();
-        var roleHolders = await users.GetUsersInRoleAsync(Owner);
-
-        foreach (var user in await db.Users.Where(user => ownerIds.Contains(user.Id)).ToListAsync())
-            if (roleHolders.All(holder => holder.Id != user.Id))
-                ThrowIfFailed(await users.AddToRoleAsync(user, Owner), user.Id);
-
-        foreach (var user in roleHolders.Where(holder => !ownerIds.Contains(holder.Id)))
-            ThrowIfFailed(await users.RemoveFromRoleAsync(user, Owner), user.Id);
-
-        static void ThrowIfFailed(IdentityResult result, int userId)
+        var ownerRoleId = await db.Roles.Where(role => role.Name == Owner).Select(role => role.Id).SingleAsync();
+        var missingOwners = await db.Users
+            .Where(user => db.WorkSpaces.Any(workspace => workspace.OwnerId == user.Id)
+                && !db.UserRoles.Any(link => link.UserId == user.Id && link.RoleId == ownerRoleId))
+            .ToListAsync();
+        foreach (var user in missingOwners)
         {
+            var result = await users.AddToRoleAsync(user, Owner);
             if (!result.Succeeded)
                 throw new InvalidOperationException(
-                    $"Could not update the Owner role for user {userId}: {string.Join(", ", result.Errors.Select(error => error.Code))}");
+                    $"Could not update the Owner role for user {user.Id}: {string.Join(", ", result.Errors.Select(error => error.Code))}");
         }
     }
 }

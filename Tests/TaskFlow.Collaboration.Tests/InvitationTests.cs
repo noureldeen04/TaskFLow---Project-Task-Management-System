@@ -127,11 +127,14 @@ public sealed class InvitationTests
             var rejected = await PostForm(fixture, "/Account/Register", auth, fields);
             Assert.Contains("Use the email address that received", await rejected.Content.ReadAsStringAsync());
             fields["Email"] = InvitedEmail.ToUpperInvariant();
+            fields.Remove("Invited"); // The validated invitation cookie determines the signup path.
             var registered = await PostForm(fixture, "/Account/Register", auth, fields);
             Assert.StartsWith("/Account/VerifyEmail", registered.Headers.Location?.OriginalString);
             await using var scope = fixture.App.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
             var user = await db.Users.SingleAsync(u => u.Email == InvitedEmail);
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+            Assert.Equal(new[] { SystemRoles.User }, await manager.GetRolesAsync(user));
             Assert.False(user.EmailConfirmed);
             Assert.Null(user.WorkspaceId);
             Assert.False(await db.Users.AnyAsync(u => u.Email == "other@example.invalid"));
