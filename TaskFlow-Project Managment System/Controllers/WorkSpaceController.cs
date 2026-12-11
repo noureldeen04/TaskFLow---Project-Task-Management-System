@@ -532,8 +532,13 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 await _context.SaveChangesAsync();
                 var ownerRole = await SystemRoles.EnsureOwnerRoleAsync(_userManager, user);
                 if (!ownerRole.Succeeded)
-                    throw new InvalidOperationException(
-                        $"Could not grant Owner to user {user.Id}: {string.Join(", ", ownerRole.Errors.Select(error => error.Code))}");
+                {
+                    // Returning without CommitAsync rolls the transaction back, so the workspace is not kept.
+                    _logger.LogError("Could not grant Owner to user {UserId}: {Codes}.", user.Id,
+                        string.Join(", ", ownerRole.Errors.Select(error => error.Code)));
+                    TempData["WorkspaceError"] = "The workspace could not be created. Please try again.";
+                    return RedirectToAction(nameof(Index));
+                }
                 user.WorkspaceId ??= workspace.Id;
                 _context.ActivityLogs.Add(CreateWorkspaceActivity(workspace.Id, workspace.Id, user.Id,
                     ActivityActionType.Created, $"Workspace '{workspace.Name}' was created."));
@@ -541,7 +546,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
             }
-            catch (Exception exception) when (exception is DbUpdateException or DbException or InvalidOperationException)
+            catch (Exception exception) when (exception is DbUpdateException or DbException)
             {
                 _logger.LogError(exception, "Unable to save the new workspace.");
                 TempData["WorkspaceError"] = "Workspace creation could not be confirmed. Check your workspaces before trying again.";
