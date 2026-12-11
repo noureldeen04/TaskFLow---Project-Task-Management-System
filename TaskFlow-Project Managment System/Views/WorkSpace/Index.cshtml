@@ -90,7 +90,7 @@
     {
         <div class="workspace-empty-state">
             <h2>No Workspaces yet</h2>
-            <p>Ask a workspace owner or administrator for an invitation.</p>
+            <p>@(ViewData["CanCreateWorkspace"] is true ? "Create your first workspace to get started." : "Ask a workspace owner or administrator for an invitation.")</p>
         </div>
     }
     else

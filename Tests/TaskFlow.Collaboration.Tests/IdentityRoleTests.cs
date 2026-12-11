@@ -32,7 +32,7 @@ public sealed class IdentityRoleTests
     }
 
     [Fact]
-    public async Task PublicRegistrationAlwaysAssignsOnlyUser()
+    public async Task PublicRegistrationAssignsOwnerAndPreservesItOnStartup()
     {
         await using var fixture = await CollaborationFixture.CreateAsync(useIdentity: true);
         const string email = "registration@example.invalid";
@@ -43,11 +43,13 @@ public sealed class IdentityRoleTests
         }, formPage: "/Account/Register");
         Assert.StartsWith("/Account/VerifyEmail", response.Headers.Location?.OriginalString);
 
+        await SystemRoles.InitializeAsync(fixture.App.Services.GetRequiredService<IServiceScopeFactory>());
+
         await using var scope = fixture.App.Services.CreateAsyncScope();
         var manager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
         var user = await manager.FindByEmailAsync(email);
         Assert.NotNull(user);
-        Assert.Equal(new[] { "User" }, await manager.GetRolesAsync(user));
+        Assert.Equal(new[] { SystemRoles.Owner }, await manager.GetRolesAsync(user));
         Assert.False(user.EmailConfirmed);
         Assert.Null(user.WorkspaceId);
     }
