@@ -1,0 +1,111 @@
+@model TaskFlow_Project_Managment_System.Models.ViewModels.ProfileViewModel
+@using TaskFlow_Project_Managment_System.Controllers
+@{
+    ViewData["Title"] = "My profile";
+    var initial = string.IsNullOrWhiteSpace(Model.FullName) ? "U" : Model.FullName[..1].ToUpperInvariant();
+}
+
+<div class="container py-4" style="max-width: 920px">
+    <div class="d-flex align-items-center gap-3 mb-4">
+        <span class="tf-user-avatar d-inline-flex align-items-center justify-content-center fs-3" style="width: 64px; height: 64px">@initial</span>
+        <div>
+            <h1 class="tf-page-heading mb-1">@Model.FullName</h1>
+            <p class="tf-page-subtitle mb-0">@Model.Email</p>
+        </div>
+    </div>
+
+    @if (TempData["ProfileError"] is string error)
+    {
+        <div class="alert alert-danger" role="alert">@error</div>
+    }
+
+    <section class="tf-card p-4 mb-3" aria-labelledby="account-heading">
+        <h2 class="h5" id="account-heading">Account</h2>
+        <dl class="row mb-0">
+            <dt class="col-sm-4">Full name</dt>
+            <dd class="col-sm-8">@Model.FullName</dd>
+
+            <dt class="col-sm-4">Email</dt>
+            <dd class="col-sm-8">
+                @Model.Email
+                @if (Model.EmailConfirmed)
+                {
+                    <span class="badge bg-success ms-1">Verified</span>
+                }
+                else
+                {
+                    <span class="badge bg-warning text-dark ms-1">Not verified</span>
+                }
+            </dd>
+
+            <dt class="col-sm-4">Username</dt>
+            <dd class="col-sm-8">@Model.UserName</dd>
+
+            <dt class="col-sm-4">Phone</dt>
+            <dd class="col-sm-8">@(string.IsNullOrWhiteSpace(Model.PhoneNumber) ? "Not set" : Model.PhoneNumber)</dd>
+
+            <dt class="col-sm-4">Roles</dt>
+            <dd class="col-sm-8">
+                @if (Model.Roles.Count == 0)
+                {
+                    <span class="tf-muted">None</span>
+                }
+                @foreach (var role in Model.Roles)
+                {
+                    <span class="badge bg-secondary me-1">@role</span>
+                }
+            </dd>
+        </dl>
+    </section>
+
+    <section class="tf-card p-4 mb-3" aria-labelledby="workspaces-heading">
+        <h2 class="h5" id="workspaces-heading">Workspaces</h2>
+        <dl class="row mb-0">
+            <dt class="col-sm-4">Member of</dt>
+            <dd class="col-sm-8">@(Model.MembershipWorkspace ?? "No workspace")</dd>
+
+            <dt class="col-sm-4">Owner of</dt>
+            <dd class="col-sm-8">@(Model.OwnedWorkspaces.Count == 0 ? "No workspaces" : string.Join(", ", Model.OwnedWorkspaces))</dd>
+        </dl>
+    </section>
+
+    <section class="tf-card p-4 mb-3" aria-labelledby="activity-heading">
+        <h2 class="h5" id="activity-heading">My work</h2>
+        <dl class="row mb-0">
+            <dt class="col-sm-4">Open assigned tasks</dt>
+            <dd class="col-sm-8">@Model.OpenAssignedTasks.ToString("N0")</dd>
+
+            <dt class="col-sm-4">Completed assigned tasks</dt>
+            <dd class="col-sm-8">@Model.CompletedAssignedTasks.ToString("N0")</dd>
+
+            <dt class="col-sm-4">Time tracked</dt>
+            <dd class="col-sm-8">@Model.HoursTracked.ToString("N2") hours</dd>
+
+            <dt class="col-sm-4">Comments written</dt>
+            <dd class="col-sm-8">@Model.Comments.ToString("N0")</dd>
+        </dl>
+    </section>
+
+    @if (Model.CanDeleteAccount)
+    {
+        <section id="delete-account" class="tf-card p-4 border border-danger" aria-labelledby="delete-account-heading">
+            <h2 class="h5 text-danger" id="delete-account-heading">Delete my account</h2>
+            <p class="mb-2">This permanently deletes your account. It cannot be undone.</p>
+            <ul class="mb-3">
+                <li>You are signed out everywhere and can no longer sign in.</li>
+                <li>Your name, email and phone number are removed, and you leave your workspace.</li>
+                <li>Your comments, attachments, tasks you created and tracked time stay for your team, shown as "Deleted user".</li>
+            </ul>
+            <form asp-action="DeleteAccount" method="post" onsubmit="return confirm('Delete your account permanently?')" class="row g-2 align-items-end">
+                <div class="col-sm-6">
+                    <label for="delete-confirmation" class="form-label">Type <strong>@ProfileController.DeleteConfirmationWord</strong> to confirm</label>
+                    <input id="delete-confirmation" name="confirmation" class="form-control tf-form-control" autocomplete="off" required
+                           pattern="@ProfileController.DeleteConfirmationWord" />
+                </div>
+                <div class="col-sm-6">
+                    <button type="submit" class="btn btn-danger">Delete my account</button>
+                </div>
+            </form>
+        </section>
+    }
+</div>

@@ -319,6 +319,12 @@ button, input, select, textarea {
     display: flex;
     gap: 9px;
     padding-left: 16px;
+    text-decoration: none;
+}
+
+a.tf-user-menu:hover .tf-user-name,
+a.tf-user-menu:focus-visible .tf-user-name {
+    text-decoration: underline;
 }
 
 .tf-user-avatar {

@@ -63,8 +63,10 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
         }
         else
         {
-            builder.Services.AddIdentityCore<User>().AddRoles<IdentityRole<int>>().AddEntityFrameworkStores<WorkFlowContext>();
-            builder.Services.AddAuthentication("Fixture").AddScheme<AuthenticationSchemeOptions, FixtureAuthentication>("Fixture", _ => { });
+            builder.Services.AddIdentityCore<User>().AddRoles<IdentityRole<int>>().AddEntityFrameworkStores<WorkFlowContext>()
+                .AddSignInManager(); // Profile "Delete my account" signs out like the real app.
+            builder.Services.AddAuthentication("Fixture").AddScheme<AuthenticationSchemeOptions, FixtureAuthentication>("Fixture", _ => { })
+                .AddCookie(IdentityConstants.ApplicationScheme);
             builder.Services.AddTransient<IAccountEmailSender, SmtpAccountEmailSender>();
         }
         builder.Services.AddAuthorization();
