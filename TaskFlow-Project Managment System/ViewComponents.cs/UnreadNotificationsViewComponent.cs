@@ -1,9 +1,12 @@
-﻿using System.Security.Claims;
+﻿
+using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
 using TaskFlow_Project_Managment_System.Models;
+using TaskFlow_Project_Managment_System.Models.ViewModels;
+using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow_Project_Managment_System.ViewComponents
 {
@@ -11,11 +14,16 @@ namespace TaskFlow_Project_Managment_System.ViewComponents
     {
         private readonly WorkFlowContext _context;
         private readonly UserManager<User> _userManager;
+        private readonly WorkspaceAccessService _workspaceAccess;
 
-        public UnreadNotificationsViewComponent(WorkFlowContext context, UserManager<User> userManager)
+        public UnreadNotificationsViewComponent(
+            WorkFlowContext context,
+            UserManager<User> userManager,
+            WorkspaceAccessService workspaceAccess)
         {
             _context = context;
             _userManager = userManager;
+            _workspaceAccess = workspaceAccess;
         }
 
         public async Task<IViewComponentResult> InvokeAsync()
@@ -23,23 +31,37 @@ namespace TaskFlow_Project_Managment_System.ViewComponents
             if (User is not ClaimsPrincipal principal ||
                 principal.Identity?.IsAuthenticated != true)
             {
-                return View(0);
+                return View(new NotificationDropdownViewModel());
             }
 
             var currentUser = await _userManager.GetUserAsync(principal);
 
             if (currentUser is null)
             {
-                return View(0);
+                return View(new NotificationDropdownViewModel());
             }
 
-            var unreadCount = await _context.Notifications
-                .AsNoTracking()
-                .CountAsync(notification =>
-                    notification.UserId == currentUser.Id &&
-                    !notification.IsRead);
+            var selectedWorkspaceId =
+                await _workspaceAccess.GetSelectedWorkspaceIdAsync();
 
-            return View(unreadCount);
+            var notificationsQuery = _context.Notifications
+                .AsNoTracking()
+                .Where(notification =>
+                    notification.UserId == currentUser.Id &&
+                    notification.WorkspaceId == selectedWorkspaceId);
+
+            var model = new NotificationDropdownViewModel
+            {
+                UnreadCount = await notificationsQuery.CountAsync(
+                    notification => !notification.IsRead),
+
+                RecentNotifications = await notificationsQuery
+                    .OrderByDescending(notification => notification.CreatedAt)
+                    .Take(5)
+                    .ToListAsync()
+            };
+
+            return View(model);
         }
     }
 }

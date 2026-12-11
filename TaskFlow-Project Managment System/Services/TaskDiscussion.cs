@@ -1,9 +1,8 @@
 using System.Globalization;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
-using TaskFlow_Project_Managment_System.Hubs;
 using TaskFlow_Project_Managment_System.Models.Entities;
+using TaskFlow_Project_Managment_System.Models.Enums;
 using TaskFlow_Project_Managment_System.Models.ViewModels;
 
 namespace TaskFlow_Project_Managment_System.Services;
@@ -12,7 +11,7 @@ public enum DiscussionAction { AddComment, EditComment, DeleteComment, AddReply,
 public enum DiscussionResult { Success, NotFound, Forbidden, InvalidContent }
 
 public sealed class TaskDiscussion(WorkFlowContext db, TaskBL tasks, WorkspaceAccessService workspaceAccess,
-    DiscussionContent content, IHubContext<NotificationHub> hub, ILogger<TaskDiscussion> logger)
+    DiscussionContent content, NotificationService notificationService, ActivityLogService activityLog, ILogger<TaskDiscussion> logger)
 {
     public async Task<TaskDiscussionViewModel> GetAsync(AllTask task)
     {
@@ -77,8 +76,18 @@ public sealed class TaskDiscussion(WorkFlowContext db, TaskBL tasks, WorkspaceAc
         {
             if (actor.Id != authorId && (await workspaceAccess.GetAccessAsync(workspace))?.IsOwnerOrAdmin != true)
                 return DiscussionResult.Forbidden;
-            if (reply is null) db.Comments.Remove(comment!);
-            else db.CommentReplies.Remove(reply);
+            if (reply is null)
+            {
+                await activityLog.QueueAsync(workspace, ActivityEntityType.Comment, comment!.Id, ActivityActionType.Deleted,
+                    $"A comment was deleted from task #{form.TaskId}: {content.PlainText(comment.Content)}");
+                db.Comments.Remove(comment!);
+            }
+            else
+            {
+                await activityLog.QueueAsync(workspace, ActivityEntityType.CommentReply, reply.Id, ActivityActionType.Deleted,
+                    $"A reply was deleted from task #{form.TaskId}: {content.PlainText(reply.Content)}");
+                db.CommentReplies.Remove(reply);
+            }
             await db.SaveChangesAsync(cancellationToken);
             return DiscussionResult.Success;
         }
@@ -105,18 +114,28 @@ public sealed class TaskDiscussion(WorkFlowContext db, TaskBL tasks, WorkspaceAc
             case DiscussionAction.AddComment:
                 comment = new Comments { TaskId = form.TaskId, Content = stored, CreatedAt = now, UserId = actor.Id };
                 db.Comments.Add(comment);
+                await db.SaveChangesAsync(cancellationToken);
+                await activityLog.QueueAsync(workspace, ActivityEntityType.Comment, comment.Id, ActivityActionType.Added,
+                    $"A comment was added to task #{form.TaskId}: {content.PlainText(stored)}");
                 break;
             case DiscussionAction.AddReply:
                 reply = new CommentReply { CommentId = form.CommentId, Content = stored, CreatedAt = now, UserId = actor.Id };
                 db.CommentReplies.Add(reply);
+                await db.SaveChangesAsync(cancellationToken);
+                await activityLog.QueueAsync(workspace, ActivityEntityType.CommentReply, reply.Id, ActivityActionType.Added,
+                    $"A reply was added to task #{form.TaskId}: {content.PlainText(stored)}");
                 break;
             case DiscussionAction.EditComment:
                 comment!.Content = stored;
                 comment.UpdatedAt = now;
+                await activityLog.QueueAsync(workspace, ActivityEntityType.Comment, comment.Id, ActivityActionType.Updated,
+                    $"A comment was edited on task #{form.TaskId}: {content.PlainText(stored)}");
                 break;
             case DiscussionAction.EditReply:
                 reply!.Content = stored;
                 reply.UpdatedAt = now;
+                await activityLog.QueueAsync(workspace, ActivityEntityType.CommentReply, reply.Id, ActivityActionType.Updated,
+                    $"A reply was edited on task #{form.TaskId}: {content.PlainText(stored)}");
                 break;
         }
 
@@ -126,6 +145,7 @@ public sealed class TaskDiscussion(WorkFlowContext db, TaskBL tasks, WorkspaceAc
             return DiscussionResult.Success;
         }
 
+        var notificationsToSend = new List<Notification>();
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -133,31 +153,22 @@ public sealed class TaskDiscussion(WorkFlowContext db, TaskBL tasks, WorkspaceAc
             foreach (var recipient in recipients)
             {
                 var isMention = mentioned.Contains(recipient);
-                db.Notifications.Add(new Notification
-                {
-                    WorkspaceId = workspace,
-                    UserId = recipient,
-                    Title = isMention ? "You were mentioned" : "New reply to your comment",
-                    Message = isMention ? $"{actor.FullName} mentioned you on {task.Title}." :
+                notificationsToSend.Add(notificationService.Create(
+                    recipient,
+                    workspace,
+                    isMention ? "You were mentioned" : "New reply to your comment",
+                    isMention ? $"{actor.FullName} mentioned you on {task.Title}." :
                         $"{actor.FullName} replied to your comment on {task.Title}.",
-                    Type = isMention ? "TaskMention" : "TaskReply",
-                    RelatedUrl = $"{taskUrl}#{anchor}",
-                    CreatedAt = now
-                });
+                    isMention ? "TaskMention" : "TaskReply",
+                    $"{taskUrl}#{anchor}"));
             }
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
 
-        try
-        {
-            await hub.Clients.Users(recipients.Select(id => id.ToString(CultureInfo.InvariantCulture)).ToArray())
-                .SendAsync("NotificationReceived", cancellationToken);
-        }
-        catch (Exception exception)
-        {
-            logger.LogWarning(exception, "Live notification update failed for task {TaskId}", form.TaskId);
-        }
+        foreach (var notification in notificationsToSend)
+            await notificationService.SendToUserAsync(notification);
+
         return DiscussionResult.Success;
     }
 }

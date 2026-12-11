@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +17,9 @@ namespace TaskFlow_Project_Managment_System.Controllers
         private readonly WorkFlowContext _context;
         private readonly UserManager<User> _userManager;
 
-        public TeamsController(WorkFlowContext context, UserManager<User> userManager)
+        public TeamsController(
+            WorkFlowContext context,
+            UserManager<User> userManager)
         {
             _context = context;
             _userManager = userManager;
@@ -26,12 +29,14 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Create(int workspaceId)
         {
             var currentUser = await _userManager.GetUserAsync(User);
+
             if (currentUser is null)
             {
                 return Challenge();
             }
 
-            var workspace = await FindManagedWorkspaceAsync(workspaceId, currentUser);
+            var workspace = await FindManagedWorkspaceAsync(
+                workspaceId, currentUser);
 
             if (workspace == null)
             {
@@ -56,24 +61,46 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
 
             var currentUser = await _userManager.GetUserAsync(User);
+
             if (currentUser is null)
             {
                 return Challenge();
             }
 
-            var workspace = await FindManagedWorkspaceAsync(model.WorkspaceId, currentUser);
+            var workspace = await FindManagedWorkspaceAsync(
+                model.WorkspaceId, currentUser);
 
             if (workspace == null)
             {
                 return NotFound();
             }
 
+            // Check if a Team with the same name already exists
+            // inside the same Workspace.
+
+            var teamName = model.Name.Trim();
+
+            var teamExists = await _context.Teams.AnyAsync(team =>
+                team.WorkspaceId == workspace.Id &&
+                team.Name == teamName);
+
+            if (teamExists)
+            {
+                ModelState.AddModelError(
+                    nameof(model.Name),
+                    "A team with this name already exists in this workspace.");
+
+                return View(model);
+            }
+
             var team = new Team
             {
-                Name = model.Name.Trim(),
+                Name = teamName,
+
                 Description = string.IsNullOrWhiteSpace(model.Description)
                     ? null
                     : model.Description.Trim(),
+
                 WorkspaceId = workspace.Id,
                 Workspace = workspace
             };
@@ -101,6 +128,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Edit(int id)
         {
             var currentUser = await _userManager.GetUserAsync(User);
+
             if (currentUser is null)
             {
                 return Challenge();
@@ -137,6 +165,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
 
             var currentUser = await _userManager.GetUserAsync(User);
+
             if (currentUser is null)
             {
                 return Challenge();
@@ -151,7 +180,29 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 return NotFound();
             }
 
-            team.Name = model.Name.Trim();
+            var teamName = model.Name.Trim();
+
+            // Check for another Team with the same name
+            // in the same Workspace, excluding the current Team.
+
+            var teamExists = await _context.Teams.AnyAsync(existingTeam =>
+                existingTeam.WorkspaceId == team.WorkspaceId &&
+                existingTeam.Id != team.Id &&
+                existingTeam.Name == teamName);
+
+            if (teamExists)
+            {
+                ModelState.AddModelError(
+                    nameof(model.Name),
+                    "A team with this name already exists in this workspace.");
+
+                model.WorkspaceId = team.WorkspaceId;
+
+                return View(model);
+            }
+
+            team.Name = teamName;
+
             team.Description = string.IsNullOrWhiteSpace(model.Description)
                 ? null
                 : model.Description.Trim();
@@ -177,6 +228,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
         public async Task<IActionResult> Delete(int id)
         {
             var currentUser = await _userManager.GetUserAsync(User);
+
             if (currentUser is null)
             {
                 return Challenge();
@@ -203,6 +255,7 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 description: $"Team '{teamName}' was deleted."));
 
             _context.Teams.Remove(team);
+
             await _context.SaveChangesAsync();
 
             return RedirectToAction(
@@ -213,7 +266,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> AddMember(AddTeamMemberViewModel model)
+        public async Task<IActionResult> AddMember(
+            AddTeamMemberViewModel model)
         {
             if (!ModelState.IsValid)
             {
@@ -227,12 +281,14 @@ namespace TaskFlow_Project_Managment_System.Controllers
             }
 
             var currentUser = await _userManager.GetUserAsync(User);
+
             if (currentUser is null)
             {
                 return Challenge();
             }
 
-            var workspace = await FindManagedWorkspaceAsync(model.WorkspaceId, currentUser);
+            var workspace = await FindManagedWorkspaceAsync(
+                model.WorkspaceId, currentUser);
 
             if (workspace == null)
             {
@@ -311,9 +367,11 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> RemoveMember(int teamId, int userId)
+        public async Task<IActionResult> RemoveMember(
+            int teamId, int userId)
         {
             var currentUser = await _userManager.GetUserAsync(User);
+
             if (currentUser is null)
             {
                 return Challenge();
@@ -366,7 +424,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 new { id = workspaceId });
         }
 
-        private Task<WorkSpace?> FindManagedWorkspaceAsync(int workspaceId, User currentUser)
+        private Task<WorkSpace?> FindManagedWorkspaceAsync(
+            int workspaceId, User currentUser)
         {
             var userId = currentUser.Id;
             var userWorkspaceId = currentUser.WorkspaceId;

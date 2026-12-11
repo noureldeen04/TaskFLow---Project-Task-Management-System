@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
@@ -12,7 +13,9 @@ namespace TaskFlow_Project_Managment_System.Controllers
         private readonly WorkFlowContext _context;
         private readonly WorkspaceAccessService _workspaceAccess;
 
-        public NotificationsController(WorkFlowContext context, WorkspaceAccessService workspaceAccess)
+        public NotificationsController(
+            WorkFlowContext context,
+            WorkspaceAccessService workspaceAccess)
         {
             _context = context;
             _workspaceAccess = workspaceAccess;
@@ -25,7 +28,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 return Challenge();
             }
 
-            var selectedWorkspaceId = await _workspaceAccess.GetSelectedWorkspaceIdAsync();
+            var selectedWorkspaceId =
+                await _workspaceAccess.GetSelectedWorkspaceIdAsync();
 
             var notifications = await _context.Notifications
                 .AsNoTracking()
@@ -38,6 +42,43 @@ namespace TaskFlow_Project_Managment_System.Controllers
             return View(notifications);
         }
 
+        [HttpGet]
+        public async Task<IActionResult> Open(int id)
+        {
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is not int userId)
+            {
+                return Challenge();
+            }
+
+            var selectedWorkspaceId =
+                await _workspaceAccess.GetSelectedWorkspaceIdAsync();
+
+            var notification = await _context.Notifications
+                .FirstOrDefaultAsync(notification =>
+                    notification.Id == id &&
+                    notification.UserId == userId &&
+                    notification.WorkspaceId == selectedWorkspaceId);
+
+            if (notification == null)
+            {
+                return NotFound();
+            }
+
+            if (!notification.IsRead)
+            {
+                notification.IsRead = true;
+                await _context.SaveChangesAsync();
+            }
+
+            if (!string.IsNullOrWhiteSpace(notification.RelatedUrl) &&
+                Url.IsLocalUrl(notification.RelatedUrl))
+            {
+                return LocalRedirect(notification.RelatedUrl);
+            }
+
+            return RedirectToAction(nameof(Index));
+        }
+
         [HttpPost]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> MarkAsRead(int id)
@@ -47,7 +88,8 @@ namespace TaskFlow_Project_Managment_System.Controllers
                 return Challenge();
             }
 
-            var selectedWorkspaceId = await _workspaceAccess.GetSelectedWorkspaceIdAsync();
+            var selectedWorkspaceId =
+                await _workspaceAccess.GetSelectedWorkspaceIdAsync();
 
             var notification = await _context.Notifications
                 .FirstOrDefaultAsync(notification =>
@@ -62,6 +104,36 @@ namespace TaskFlow_Project_Managment_System.Controllers
 
             notification.IsRead = true;
             await _context.SaveChangesAsync();
+
+            return RedirectToAction(nameof(Index));
+        }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> MarkAllAsRead()
+        {
+            if (await _workspaceAccess.GetCurrentUserIdAsync() is not int userId)
+            {
+                return Challenge();
+            }
+
+            var selectedWorkspaceId =
+                await _workspaceAccess.GetSelectedWorkspaceIdAsync();
+
+            var unread = await _context.Notifications
+                .Where(notification =>
+                    notification.UserId == userId &&
+                    notification.WorkspaceId == selectedWorkspaceId &&
+                    !notification.IsRead)
+                .ToListAsync();
+
+            if (unread.Count > 0)
+            {
+                foreach (var notification in unread)
+                    notification.IsRead = true;
+
+                await _context.SaveChangesAsync();
+            }
 
             return RedirectToAction(nameof(Index));
         }
