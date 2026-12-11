@@ -1,7 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
-using TaskFlow_Project_Managment_System.Context;
+using TaskFlow_Project_Managment_System.Data.Context;
 using TaskFlow_Project_Managment_System.Services;
 
 namespace TaskFlow_Project_Managment_System.Hubs
