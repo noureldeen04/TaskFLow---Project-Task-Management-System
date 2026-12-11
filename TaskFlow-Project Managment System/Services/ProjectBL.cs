@@ -29,12 +29,7 @@ namespace TaskFlow_Project_Managment_System.Services
             _activityLog = activityLog;
             _attachmentStorage = attachmentStorage;
         }
-            _context = context;
-            _workspaceAccess = workspaceAccess;
-            _activityLog = activityLog;
-            _attachmentStorage = attachmentStorage;
-        }
-
+          
         public Task<WorkspaceAccess?> GetSelectedAccessAsync() =>
             _selectedAccess ??= ResolveSelectedAccessAsync();
 

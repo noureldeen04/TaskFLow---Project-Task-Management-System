@@ -3,14 +3,17 @@ using TaskFlow_Project_Managment_System.Context;
 using TaskFlow_Project_Managment_System.Models.Entities;
 using TaskFlow_Project_Managment_System.Models.Enums;
 using WorkflowStatus = TaskFlow_Project_Managment_System.Models.Enums.TaskStatus;
+using Microsoft.AspNetCore.SignalR;
+using TaskFlow_Project_Managment_System.Hubs;
 
 namespace TaskFlow_Project_Managment_System.Services;
 
 public sealed class KanbanBL(
     WorkFlowContext db,
     WorkspaceAccessService workspaceAccess,
-    ActivityLogService activityLog ,
-    NotificationService notificationService)
+    ActivityLogService activityLog,
+    NotificationService notificationService,
+    IHubContext<NotificationHub> hub)
 {
     private IQueryable<Models.Project> ActiveProjects(int? workspaceId) =>
         db.Projects.Where(project =>
@@ -461,11 +464,11 @@ public sealed class KanbanBL(
             : $"Task '{task.Title}' moved to column '{column.Title}'.";
 
         await activityLog.QueueAsync(
-    workspaceId,
-    ActivityEntityType.Task,
-    task.Id,
-    actionType,
-    description);
+          workspaceId,
+          ActivityEntityType.Task,
+          task.Id,
+          actionType,
+          description);
 
         var notificationsToSend = new List<Notification>();
 
@@ -503,6 +506,14 @@ public sealed class KanbanBL(
         foreach (var notification in notificationsToSend)
         {
             await notificationService.SendToUserAsync(notification);
+        }
+        try
+        {
+            await hub.Clients.Group(NotificationHub.BoardGroup(boardId))
+                .SendAsync("BoardTaskChanged", new { boardId = boardId, taskId = task.Id });
+        }
+        catch
+        {
         }
 
         return true;

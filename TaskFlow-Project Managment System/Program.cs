@@ -123,6 +123,7 @@ namespace TaskFlow_Project_Managment_System
             builder.Services.AddHostedService<AttachmentCleanup>();
             builder.Services.AddScoped<DashboardBL>();
             builder.Services.AddScoped<GanttBL>();
+            builder.Services.AddSingleton<BoardPresenceTracker>();
             var app = builder.Build();
 
             if (!app.Environment.IsDevelopment())

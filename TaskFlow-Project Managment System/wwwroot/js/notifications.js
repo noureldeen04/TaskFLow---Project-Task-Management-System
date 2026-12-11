@@ -20,6 +20,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (dot) {
             dot.hidden = count === 0;
+            dot.textContent = count > 99 ? "99+" : String(count);
             dot.setAttribute("aria-label", `${count} unread notifications`);
         }
 

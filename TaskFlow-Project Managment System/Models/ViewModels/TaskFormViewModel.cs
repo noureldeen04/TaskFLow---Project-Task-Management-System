@@ -6,6 +6,7 @@ namespace TaskFlow_Project_Managment_System.Models.ViewModels;
 public class TaskFormViewModel
 {
     public int? Id { get; set; }
+    public string? ConcurrencyToken { get; set; }
     [Required(ErrorMessage = "Enter a task title."), StringLength(200, ErrorMessage = "Task title cannot exceed 200 characters.")] public string Title { get; set; } = "";
     [StringLength(4000, ErrorMessage = "Description cannot exceed 4,000 characters.")] public string? Description { get; set; }
     [Range(1, int.MaxValue, ErrorMessage = "Choose a project.")] public int ProjectId { get; set; }

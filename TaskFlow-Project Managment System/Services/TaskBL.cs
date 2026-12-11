@@ -8,10 +8,12 @@ using System.Globalization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using System.Text.Json;
+using Microsoft.AspNetCore.SignalR;
+using TaskFlow_Project_Managment_System.Hubs;
 
 namespace TaskFlow_Project_Managment_System.Services;
 
-public sealed class TaskBL(
+public class TaskBL(
     WorkFlowContext db,
     IWebHostEnvironment environment,
     IConfiguration configuration,
@@ -20,9 +22,10 @@ public sealed class TaskBL(
     AttachmentStorage attachmentStorage,
     NotificationService notificationService,
     IAccountEmailSender emailSender,
+    IHubContext<NotificationHub> hub,
     ILogger<TaskBL> logger)
 {
-{
+
     internal IQueryable<Models.Project> ActiveProjects(int? workspaceId) =>
         db.Projects.Where(project => workspaceId.HasValue &&
             project.WorkspaceId == workspaceId && !project.IsArchived);
@@ -80,7 +83,8 @@ public sealed class TaskBL(
             DueDate = task.DueDate,
             EstimatedTime = task.EstimatedTime,
             AssigneeIds = task.TaskAssignees.Select(a => a.UserId).ToList(),
-            LabelIds = task.TaskLabels.Select(l => l.LabelId).ToList()
+            LabelIds = task.TaskLabels.Select(l => l.LabelId).ToList(),
+            ConcurrencyToken = BuildTaskConcurrencyToken(task)
         };
         return await PopulateChoicesAsync(model) ? model : null;
     }
@@ -96,6 +100,13 @@ public sealed class TaskBL(
             ? await activeTasks.Include(t => t.TaskAssignees).Include(t => t.TaskLabels).FirstOrDefaultAsync(t => t.Id == model.Id)
             : null;
         if (isEdit && task is null) return null;
+
+        if (isEdit)
+        {
+            var currentToken = BuildTaskConcurrencyToken(task!);
+            if (!string.Equals(model.ConcurrencyToken, currentToken, StringComparison.Ordinal))
+                return new List<string> { "This task was changed by someone else. Reload the page and try again." };
+        }
         var projectId = isEdit ? task!.ProjectId : model.ProjectId;
         var project = await ActiveProjects(workspaceId).FirstOrDefaultAsync(p => p.Id == projectId);
         if (project is null || !await ActiveColumns(workspaceId, projectId).AnyAsync(c => c.Id == model.BoardColumnId))
@@ -108,7 +119,7 @@ public sealed class TaskBL(
         if (isEdit && model.ProjectId != projectId) errors.Add("A task cannot change project through the edit form.");
         var assigneeIds = model.AssigneeIds.Distinct().ToList();
         var eligibleUsers = EligibleUsers(workspaceId);
-        
+
         if (assigneeIds.Count > 0 && await eligibleUsers.CountAsync(u => assigneeIds.Contains(u.Id)) != assigneeIds.Count)
             errors.Add("Assignees must belong to or own the project workspace.");
         if (!isEdit && !await eligibleUsers.AnyAsync(u => u.Id == project.CreatedByUserId))
@@ -401,7 +412,7 @@ public sealed class TaskBL(
                         user.Id,
                         task.Id);
 
-                    
+
                 }
             }
 
@@ -459,6 +470,7 @@ public sealed class TaskBL(
             .Include(t => t.Attachments)
             .FirstOrDefaultAsync(t => t.Id == id);
         if (task is null) return false;
+        var boardId = await db.BoardColumns.Where(c => c.Id == task.BoardColumnId).Select(c => c.BoardId).FirstOrDefaultAsync();
         var attachmentPaths = task.Attachments.Select(attachment => ResolveAttachmentPath(attachment.StorageKey)).ToList();
 
         await activityLog.QueueAsync(
@@ -489,6 +501,7 @@ public sealed class TaskBL(
             await notificationService.SendToUserAsync(notification);
 
         foreach (var path in attachmentPaths) if (File.Exists(path)) File.Delete(path);
+        await PublishBoardTaskChangedAsync(boardId, task.Id);
         return true;
     }
 
@@ -545,6 +558,11 @@ public sealed class TaskBL(
 
         foreach (var notification in notificationsToSend)
             await notificationService.SendToUserAsync(notification);
+
+        var oldBoardId = await db.BoardColumns.Where(c => c.Id == oldColumnId).Select(c => (int?)c.BoardId).FirstOrDefaultAsync();
+        var newBoardId = await db.BoardColumns.Where(c => c.Id == columnId).Select(c => (int?)c.BoardId).FirstOrDefaultAsync();
+        if (oldBoardId is int oldBid) await PublishBoardTaskChangedAsync(oldBid, task.Id);
+        if (newBoardId is int newBid && newBid != oldBoardId) await PublishBoardTaskChangedAsync(newBid, task.Id);
 
         return (true, null);
     }
@@ -613,9 +631,9 @@ public sealed class TaskBL(
                 !string.IsNullOrWhiteSpace(a.User.Email))
            .Select(a => new
            {
-                Email = a.User.Email!,
-                Subject = $"New task assignment: {copy.Title}",
-                HtmlBody = $"""
+               Email = a.User.Email!,
+               Subject = $"New task assignment: {copy.Title}",
+               HtmlBody = $"""
                    <h2>New Task Assignment</h2>
                    <p>You have been assigned to task <strong>{System.Net.WebUtility.HtmlEncode(copy.Title)}</strong>.</p>
                    """
@@ -887,7 +905,52 @@ public sealed class TaskBL(
             $"Subtask '{item.Title}' was marked {(item.IsCompleted ? "complete" : "incomplete")} in task #{taskId}.");
 
         await db.SaveChangesAsync();
+
+        if (item.IsCompleted)
+            await TryAutoMoveTaskWhenSubtasksCompleteAsync(taskId, workspaceId);
+
         return item.TaskId;
+    }
+
+    private async Task TryAutoMoveTaskWhenSubtasksCompleteAsync(int taskId, int? workspaceId)
+    {
+        var task = await ActiveTasks(workspaceId)
+            .Include(t => t.subtasks)
+            .Include(t => t.BoardColumn).ThenInclude(c => c.Board)
+            .FirstOrDefaultAsync(t => t.Id == taskId);
+
+        if (task is null || task.subtasks.Count == 0 || task.subtasks.Any(s => !s.IsCompleted))
+            return;
+
+        var doneColumn = await db.BoardColumns
+            .Where(c => c.BoardId == task.BoardColumn.BoardId
+                && !c.IsArchived
+                && c.Status == TaskFlow_Project_Managment_System.Models.Enums.TaskStatus.Taskstatus.Done
+                && c.Id != task.BoardColumnId)
+            .OrderBy(c => c.Order)
+            .FirstOrDefaultAsync();
+
+        if (doneColumn is null)
+            return;
+
+        var sourceColumnId = task.BoardColumnId;
+        var destinationTasks = await ActiveTasks(workspaceId)
+            .Where(t => t.BoardColumnId == doneColumn.Id && t.Id != task.Id)
+            .OrderBy(t => t.Position).ThenBy(t => t.Id)
+            .ToListAsync();
+
+        task.BoardColumnId = doneColumn.Id;
+        destinationTasks.Add(task);
+        SetTaskPositions(destinationTasks);
+
+        var sourceTasks = await ActiveTasksInColumnAsync(workspaceId, sourceColumnId, task.Id);
+        SetTaskPositions(sourceTasks);
+
+        await activityLog.QueueAsync(workspaceId, ActivityEntityType.Task, task.Id, ActivityActionType.Moved,
+            $"Task '{task.Title}' was auto-moved to '{doneColumn.Title}' because all subtasks were completed.");
+
+        await db.SaveChangesAsync();
+        await PublishBoardTaskChangedAsync(task.BoardColumn.BoardId, task.Id);
     }
 
     private async Task<IQueryable<SubTask>> QueryActiveSubtasksAsync()
@@ -903,18 +966,18 @@ public sealed class TaskBL(
 
         if (uploadedByUserId is null ||
             !await ActiveTasks(workspaceId).AnyAsync(t => t.Id == taskId))
-            return TaskOperationResult.NotFound;
+            return (false, "Task not found.");
 
         if (file is null || file.Length <= 0 || file.Length > MaxAttachmentSize())
-            return TaskOperationResult.Invalid;
+            return (false, "Invalid file or file size exceeds the allowed limit.");
 
         var extension = Path.GetExtension(Path.GetFileName(file.FileName)).ToLowerInvariant();
         if (!AllowedAttachmentExtensions().Contains(extension))
-            return TaskOperationResult.Invalid;
+            return (false, "File extension is not allowed.");
 
         var originalName = Path.GetFileName(file.FileName);
         if (string.IsNullOrWhiteSpace(originalName) || originalName.Length > 255)
-            return TaskOperationResult.Invalid;
+            return (false, "Invalid file name.");
 
         var storedName = $"{Guid.NewGuid():N}{extension}";
         var storageRoot = GetAttachmentRoot();
@@ -951,7 +1014,7 @@ public sealed class TaskBL(
 
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
-            return TaskOperationResult.Success;
+            return (true, null);
         }
         catch
         {
@@ -961,8 +1024,8 @@ public sealed class TaskBL(
         }
     }
 
-    public async Task<(Stream? Content, string ContentType, string FileName)> DownloadAttachmentAsync(
-        int taskId, int attachmentId)
+    public async Task<(bool Found, Stream? Content, string ContentType, string FileName)> DownloadAttachmentAsync(
+    int taskId, int attachmentId)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var attachments = AttachmentsForTasks(WorkspaceTasks(workspaceId));
@@ -970,11 +1033,11 @@ public sealed class TaskBL(
             .FirstOrDefaultAsync(a => a.Id == attachmentId && a.TaskId == taskId);
 
         if (attachment is null)
-            return (null, "application/octet-stream", string.Empty);
+            return (false, null, "application/octet-stream", string.Empty);
 
         var path = ResolveAttachmentPath(attachment.StorageKey);
         if (!File.Exists(path))
-            return (null, "application/octet-stream", string.Empty);
+            return (false, null, "application/octet-stream", string.Empty);
 
         await activityLog.QueueAsync(
             workspaceId,
@@ -986,24 +1049,25 @@ public sealed class TaskBL(
         await db.SaveChangesAsync();
 
         return (
+            true,
             new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read),
             string.IsNullOrWhiteSpace(attachment.ContentType) ? "application/octet-stream" : attachment.ContentType,
             Path.GetFileName(attachment.FileName));
     }
 
-    public async Task<(bool Found, bool Deleted, string? Error)> DeleteAttachmentAsync(int taskId, int attachmentId)
+    public async Task<(bool Found, string? Error, bool Deleted)> DeleteAttachmentAsync(int taskId, int attachmentId)
     {
         var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
         var actor = await workspaceAccess.GetCurrentUserIdAsync();
         var access = workspaceId is int id ? await workspaceAccess.GetAccessAsync(id) : null;
-        if (actor is null || access is null) return (false, false, null);
+        if (actor is null || access is null) return (false, null, false);
 
         var attachments = AttachmentsForTasks(ActiveTasks(workspaceId));
         var attachment = await attachments.FirstOrDefaultAsync(
             a => a.Id == attachmentId && a.TaskId == taskId);
 
         if (attachment is null)
-            return false;
+            return (false, null, false);
 
         var path = ResolveAttachmentPath(attachment.StorageKey);
         var fileName = attachment.FileName;
@@ -1021,7 +1085,7 @@ public sealed class TaskBL(
         if (File.Exists(path))
             File.Delete(path);
 
-        return true;
+        return (true, null, true);
     }
 
     private IQueryable<Attachment> AttachmentsForTasks(IQueryable<AllTask> tasks) =>
@@ -1127,6 +1191,7 @@ public sealed class TaskBL(
         if (actorUserId is null) return false;
         var task = await ActiveTasks(workspaceId)
             .Include(t => t.TaskAssignees)
+            .Include(t => t.BoardColumn)
             .FirstOrDefaultAsync(t => t.Id == taskId && t.ProjectId == projectId);
         if (task is null) return false;
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
@@ -1163,6 +1228,7 @@ public sealed class TaskBL(
         foreach (var notification in notificationsToSend)
             await notificationService.SendToUserAsync(notification);
 
+        await PublishBoardTaskChangedAsync(task.BoardColumn.BoardId, task.Id);
         return true;
     }
 
@@ -1213,6 +1279,7 @@ public sealed class TaskBL(
         foreach (var notification in notificationsToSend)
             await notificationService.SendToUserAsync(notification);
 
+        await PublishBoardTaskChangedAsync(task.BoardColumn.BoardId, task.Id);
         return TaskOperationResult.Success;
     }
 
@@ -1222,6 +1289,34 @@ public sealed class TaskBL(
 
     private static void SetTaskPositions(IReadOnlyList<AllTask> tasks)
     { for (var index = 0; index < tasks.Count; index++) tasks[index].Position = index; }
+
+    private async Task PublishBoardTaskChangedAsync(int boardId, int taskId)
+    {
+        try
+        {
+            await hub.Clients.Group(NotificationHub.BoardGroup(boardId))
+                .SendAsync("BoardTaskChanged", new { boardId, taskId });
+        }
+        catch
+        {
+        }
+    }
+
+    private static string BuildTaskConcurrencyToken(AllTask task)
+    {
+        var assignees = string.Join(",", task.TaskAssignees.Select(a => a.UserId).OrderBy(x => x));
+        var labels = string.Join(",", task.TaskLabels.Select(l => l.LabelId).OrderBy(x => x));
+        var raw = string.Join("|",
+            task.Title ?? "",
+            task.Description ?? "",
+            ((int)task.Priority).ToString(),
+            task.BoardColumnId.ToString(),
+            task.DueDate?.ToString("O") ?? "",
+            task.EstimatedTime?.ToString(CultureInfo.InvariantCulture) ?? "",
+            assignees,
+            labels);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw)));
+    }
 
     internal IQueryable<AllTask> ActiveTasks(int? workspaceId) => WorkspaceTasks(workspaceId).Where(task =>
         !task.IsArchived && !task.projects.IsArchived && !task.BoardColumn.IsArchived && !task.BoardColumn.Board.IsArchived);

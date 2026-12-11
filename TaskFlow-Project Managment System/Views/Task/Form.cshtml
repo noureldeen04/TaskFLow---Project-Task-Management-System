@@ -1,7 +1,10 @@
 @model TaskFormViewModel
 @{ var editing = Model.Id.HasValue; ViewData["Title"] = editing ? "Edit task" : "Create task"; }
 <div class="container py-4"><h1 class="tf-page-heading">@(editing ? "Edit task" : "Create task")</h1><p class="tf-page-subtitle">Manage the task details and workflow.</p><form asp-action="@(editing ? "Edit" : "Create")" asp-route-id="@Model.Id" method="post" class="tf-card p-4">
-@if(editing){<input asp-for="Id" type="hidden"/>}
+    @if (editing)
+    {
+        <input asp-for="Id" type="hidden" /><input asp-for="ConcurrencyToken" type="hidden" />
+    }
 <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div><div class="row g-3">
 <div class="col-md-6"><label asp-for="Title" class="form-label">Task title</label><input asp-for="Title" class="form-control tf-form-control" /><span asp-validation-for="Title" class="text-danger"></span></div>
 <div class="col-md-6"><label asp-for="ProjectId" class="form-label">Project</label><select asp-for="ProjectId" asp-items="Model.Projects" class="form-select tf-form-control" disabled="@(editing)" onchange="window.location='@Url.Action("Create", "Task")?projectId='+this.value"><option value="0">Choose project</option></select>@if(editing){<input type="hidden" asp-for="ProjectId"/>}</div>

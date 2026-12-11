@@ -25,6 +25,8 @@ public sealed class WorkspaceInvitationService(
     IAccountEmailSender emailSender,
     IConfiguration configuration,
     IWebHostEnvironment environment,
+    NotificationService notificationService,
+    ActivityLogService activityLog,
     ILogger<WorkspaceInvitationService> logger)
 {
     public const string ContinuationCookie = "TaskFlow.WorkspaceInvitation";
@@ -81,6 +83,7 @@ public sealed class WorkspaceInvitationService(
                 .OrderByDescending(invitation => invitation.CreatedAt)
                 .ToListAsync(cancellationToken);
             var invitation = pending.FirstOrDefault(item => userManager.NormalizeEmail(item.Email) == normalizedEmail);
+            var isNewInvitation = false;
             if (invitation is null)
             {
                 invitation = new WorkspaceInvitation
@@ -94,9 +97,35 @@ public sealed class WorkspaceInvitationService(
                     CreatedAt = now
                 };
                 db.Set<WorkspaceInvitation>().Add(invitation);
+                await activityLog.QueueAsync(workspaceId, ActivityEntityType.Workspace, workspaceId, ActivityActionType.Created,
+                    $"Invitation was sent to '{invitation.Email}'.");
                 await db.SaveChangesAsync(cancellationToken);
+                isNewInvitation = true;
             }
+
+            var invitedUserId = isNewInvitation
+                ? await db.Users.AsNoTracking()
+                    .Where(user => user.NormalizedEmail == normalizedEmail ||
+                        (user.Email != null && user.Email.ToUpper() == normalizedEmail))
+                    .Select(user => (int?)user.Id)
+                    .FirstOrDefaultAsync(cancellationToken)
+                : null;
+
             await transaction.CommitAsync(cancellationToken);
+
+            if (isNewInvitation && invitedUserId is int targetUserId && targetUserId != inviter.Id)
+            {
+                var notification = notificationService.Create(
+                    targetUserId,
+                    workspaceId,
+                    "Workspace invitation",
+                    $"{inviter.FullName} invited you to join '{workspace.Name}'. Check your email to accept the invitation.",
+                    "WorkspaceInvitation",
+                    null);
+                await db.SaveChangesAsync(cancellationToken);
+                await notificationService.SendToUserAsync(notification);
+            }
+
             return (InvitationManagementResult.Success, invitation);
         }
         catch (Exception exception) when (IsWriteConflict(exception))
@@ -114,12 +143,22 @@ public sealed class WorkspaceInvitationService(
             if (authorization != InvitationManagementResult.Success) return authorization;
 
             var cutoff = DateTime.UtcNow - Lifetime;
+            var invitation = await db.Set<WorkspaceInvitation>().AsNoTracking()
+                .Where(i => i.Id == invitationId && i.WorkspaceId == workspaceId &&
+                            i.Status == Pending && i.CreatedAt > cutoff)
+                .Select(i => new { i.Email })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (invitation is null) return InvitationManagementResult.NotFound;
+
             var affected = await db.Set<WorkspaceInvitation>()
-                .Where(invitation => invitation.Id == invitationId && invitation.WorkspaceId == workspaceId &&
-                                     invitation.Status == Pending && invitation.CreatedAt > cutoff)
-                .ExecuteUpdateAsync(update => update.SetProperty(invitation => invitation.Status, Canceled), cancellationToken);
+                .Where(i => i.Id == invitationId && i.WorkspaceId == workspaceId &&
+                            i.Status == Pending && i.CreatedAt > cutoff)
+                .ExecuteUpdateAsync(update => update.SetProperty(i => i.Status, Canceled), cancellationToken);
             if (affected == 0) return InvitationManagementResult.NotFound;
 
+            await activityLog.QueueAsync(workspaceId, ActivityEntityType.Workspace, workspaceId, ActivityActionType.Removed,
+                $"Invitation to '{invitation.Email}' was canceled.");
+            await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return InvitationManagementResult.Success;
         }
@@ -166,7 +205,7 @@ public sealed class WorkspaceInvitationService(
         userManager.NormalizeEmail(user.Email) == userManager.NormalizeEmail(invitation.Email);
 
     public async Task<(InvitationAcceptanceResult Result, int WorkspaceId)> AcceptAsync(
-        string? token, CancellationToken cancellationToken)
+    string? token, CancellationToken cancellationToken)
     {
         try
         {
@@ -189,8 +228,27 @@ public sealed class WorkspaceInvitationService(
                 user.WorkspaceRole = WorkspaceRole.Member;
             }
             invitation.Status = Accepted;
+            if (!alreadyHasAccess)
+            {
+                await activityLog.QueueAsync(workspaceId, ActivityEntityType.Workspace, workspaceId, ActivityActionType.Added,
+                    $"Invitation accepted: {user.FullName} joined the workspace.");
+            }
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+
+            if (!alreadyHasAccess)
+            {
+                var notification = notificationService.Create(
+                    invitation.InvitedByUserId,
+                    workspaceId,
+                    "Invitation accepted",
+                    $"{user.FullName} accepted your invitation to '{invitation.WorkSpace.Name}'.",
+                    "WorkspaceInvitationAccepted",
+                    $"/WorkSpace/Details/{workspaceId}");
+                await db.SaveChangesAsync(cancellationToken);
+                await notificationService.SendToUserAsync(notification);
+            }
+
             return (alreadyHasAccess ? InvitationAcceptanceResult.AlreadyHasAccess : InvitationAcceptanceResult.Accepted, workspaceId);
         }
         catch (Exception exception) when (IsWriteConflict(exception))

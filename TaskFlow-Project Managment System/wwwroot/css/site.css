@@ -297,14 +297,20 @@ button, input, select, textarea {
     }
 
 .tf-notification-dot {
-    background: var(--tf-danger);
-    border: 2px solid var(--tf-surface);
-    border-radius: 50%;
-    height: 8px;
     position: absolute;
-    right: 7px;
-    top: 7px;
-    width: 8px;
+    top: 2px;
+    right: 2px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border: 2px solid var(--tf-surface);
+    border-radius: 999px;
+    background: var(--tf-danger);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 14px;
+    text-align: center;
 }
 
 .tf-user-menu {
@@ -1353,16 +1359,6 @@ button, input, select, textarea {
     position: relative;
 }
 
-.tf-notification-dot {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 10px;
-    height: 10px;
-    border: 2px solid var(--tf-surface);
-    border-radius: 50%;
-    background-color: var(--tf-danger);
-}
 
 .tf-notification-dropdown {
     position: absolute;
