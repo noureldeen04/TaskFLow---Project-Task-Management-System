@@ -1,14 +1,148 @@
+
 @model TaskFormViewModel
-@{ var editing = Model.Id.HasValue; ViewData["Title"] = editing ? "Edit task" : "Create task"; }
-<div class="container py-4"><h1 class="tf-page-heading">@(editing ? "Edit task" : "Create task")</h1><p class="tf-page-subtitle">Manage the task details and workflow.</p><form asp-action="@(editing ? "Edit" : "Create")" asp-route-id="@Model.Id" method="post" class="tf-card p-4">
-@if(editing){<input asp-for="Id" type="hidden"/>}
-<div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div><div class="row g-3">
-<div class="col-md-6"><label asp-for="Title" class="form-label">Task title</label><input asp-for="Title" class="form-control tf-form-control" /><span asp-validation-for="Title" class="text-danger"></span></div>
-<div class="col-md-6"><label asp-for="ProjectId" class="form-label">Project</label><select asp-for="ProjectId" asp-items="Model.Projects" class="form-select tf-form-control" disabled="@(editing)" onchange="window.location='@Url.Action("Create", "Task")?projectId='+this.value"><option value="0">Choose project</option></select>@if(editing){<input type="hidden" asp-for="ProjectId"/>}</div>
-<div class="col-12"><label asp-for="Description" class="form-label">Description</label><textarea asp-for="Description" class="form-control tf-form-control" rows="4"></textarea></div>
-<div class="col-md-6"><label asp-for="BoardColumnId" class="form-label">Board column</label><select asp-for="BoardColumnId" asp-items="Model.Columns" class="form-select tf-form-control"><option value="0">Choose column</option></select><span asp-validation-for="BoardColumnId" class="text-danger"></span></div>
-<div class="col-md-6"><label asp-for="Priority" class="form-label">Priority</label><select asp-for="Priority" class="form-select tf-form-control"><option value="0">Low</option><option value="1">Medium</option><option value="2">High</option><option value="3">Critical</option></select></div>
-<div class="col-md-4"><label asp-for="DueDate" class="form-label">Due date</label><input asp-for="DueDate" type="datetime-local" class="form-control tf-form-control" /></div><div class="col-md-4"><label asp-for="EstimatedTime" class="form-label">Estimate (hours)</label><input asp-for="EstimatedTime" type="number" min="0" step="0.25" class="form-control tf-form-control" /></div>
-@if(editing){<div class="col-md-4"><label class="form-label" for="AssigneeIds">Assignees</label><select asp-for="AssigneeIds" asp-items="Model.Users" class="form-select tf-form-control" multiple></select><small class="tf-muted">You can assign this task after it is created.</small></div>}
-<div class="col-md-6"><label class="form-label" for="LabelIds">Labels</label><select asp-for="LabelIds" asp-items="Model.Labels" class="form-select tf-form-control" multiple></select></div></div>
-<div class="mt-4 d-flex gap-2"><button class="btn tf-btn-primary">@(editing ? "Save changes" : "Create task")</button><a asp-controller="Tasks" asp-action="Index" class="btn tf-btn-outline">Cancel</a></div></form></div>
+
+@{
+    var editing = Model.Id.HasValue;
+    ViewData["Title"] = editing ? "Edit task" : "Create task";
+}
+
+<div class="container py-4">
+    <h1 class="tf-page-heading">
+        @(editing ? "Edit task" : "Create task")
+    </h1>
+
+    <p class="tf-page-subtitle">Manage the task details and workflow.</p>
+
+    <form asp-action="@(editing ? "Edit" : "Create")"
+          asp-route-id="@Model.Id"
+          method="post"
+          enctype="multipart/form-data"
+          class="tf-card p-4">
+
+        @if (editing)
+        {
+            <input asp-for="Id" type="hidden" />
+        }
+
+        <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+
+        <div class="row g-3">
+
+            <div class="col-md-6">
+                <label asp-for="Title" class="form-label">Task title</label>
+                <input asp-for="Title" class="form-control tf-form-control" />
+                <span asp-validation-for="Title" class="text-danger"></span>
+            </div>
+
+            <div class="col-md-6">
+                <label asp-for="ProjectId" class="form-label">Project</label>
+                <select asp-for="ProjectId"
+                        asp-items="Model.Projects"
+                        class="form-select tf-form-control"
+                        disabled="@(editing)"
+                        onchange="window.location='@Url.Action("Create", "Task")?projectId='+this.value">
+                    <option value="0">Choose project</option>
+                </select>
+
+                @if (editing)
+                {
+                    <input type="hidden" asp-for="ProjectId" />
+                }
+            </div>
+
+            <div class="col-12">
+                <label asp-for="Description" class="form-label">Description</label>
+                <textarea asp-for="Description"
+                          class="form-control tf-form-control"
+                          rows="4"></textarea>
+            </div>
+
+            <div class="col-md-6">
+                <label asp-for="BoardColumnId" class="form-label">Board column</label>
+                <select asp-for="BoardColumnId"
+                        asp-items="Model.Columns"
+                        class="form-select tf-form-control">
+                    <option value="0">Choose column</option>
+                </select>
+                <span asp-validation-for="BoardColumnId" class="text-danger"></span>
+            </div>
+
+            <div class="col-md-6">
+                <label asp-for="Priority" class="form-label">Priority</label>
+                <select asp-for="Priority" class="form-select tf-form-control">
+                    <option value="0">Low</option>
+                    <option value="1">Medium</option>
+                    <option value="2">High</option>
+                    <option value="3">Critical</option>
+                </select>
+            </div>
+
+            <div class="col-md-4">
+                <label asp-for="DueDate" class="form-label">Due date</label>
+                <input asp-for="DueDate"
+                       type="datetime-local"
+                       class="form-control tf-form-control" />
+            </div>
+
+            <div class="col-md-4">
+                <label asp-for="EstimatedTime" class="form-label">Estimate (hours)</label>
+                <input asp-for="EstimatedTime"
+                       type="number"
+                       min="0"
+                       step="0.25"
+                       class="form-control tf-form-control" />
+            </div>
+
+            @if (editing)
+            {
+                <div class="col-md-4">
+                    <label class="form-label" for="AssigneeIds">Assignees</label>
+                    <select asp-for="AssigneeIds"
+                            asp-items="Model.Users"
+                            class="form-select tf-form-control"
+                            multiple></select>
+                    <small class="tf-muted">You can assign this task after it is created.</small>
+                </div>
+            }
+
+            <div class="col-md-6">
+                <label class="form-label" for="LabelIds">Labels</label>
+                <select asp-for="LabelIds"
+                        asp-items="Model.Labels"
+                        class="form-select tf-form-control"
+                        multiple></select>
+            </div>
+
+            <!-- Attachment Upload -->
+            <div class="col-12">
+                <label asp-for="Attachment" class="form-label">
+                    Attachment (optional)
+                </label>
+
+                <input asp-for="Attachment"
+                       type="file"
+                       class="form-control tf-form-control"
+                       accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.txt,.csv" />
+
+                <small class="tf-muted">
+                    Maximum file size: 10 MB.
+                    Supported: PDF, images, Word, Excel, TXT and CSV.
+                </small>
+            </div>
+
+        </div>
+
+        <div class="mt-4 d-flex gap-2">
+            <button type="submit" class="btn tf-btn-primary">
+                @(editing ? "Save changes" : "Create task")
+            </button>
+
+            <a asp-controller="Tasks"
+               asp-action="Index"
+               class="btn tf-btn-outline">
+                Cancel
+            </a>
+        </div>
+
+    </form>
+</div>

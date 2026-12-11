@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.AspNetCore.Http;
 
 namespace TaskFlow_Project_Managment_System.Models.ViewModels;
 
@@ -19,4 +20,5 @@ public class TaskFormViewModel
     public IReadOnlyList<SelectListItem> Columns { get; set; } = [];
     public IReadOnlyList<SelectListItem> Users { get; set; } = [];
     public IReadOnlyList<SelectListItem> Labels { get; set; } = [];
+    public IFormFile? Attachment { get; set; }
 }
