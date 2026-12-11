@@ -12,7 +12,7 @@ namespace TaskFlow_Project_Managment_System
 {
     public class Program
     {
-        public static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
 
@@ -72,6 +72,7 @@ namespace TaskFlow_Project_Managment_System
 
             builder.Services.ConfigureApplicationCookie(options =>
             {
+                options.Events.OnValidatePrincipal = SystemRoles.RefreshCookieRolesAsync;
                 options.LoginPath = "/Account/Login";
                 options.LogoutPath = "/Account/Logout";
                 options.AccessDeniedPath = "/Account/AccessDenied";
@@ -145,7 +146,8 @@ namespace TaskFlow_Project_Managment_System
                 .WithStaticAssets();
             app.MapHub<NotificationHub>("/notificationHub").RequireAuthorization();
 
-            app.Run();
+            await SystemRoles.InitializeAsync(app.Services.GetRequiredService<IServiceScopeFactory>());
+            await app.RunAsync();
         }
     }
 }

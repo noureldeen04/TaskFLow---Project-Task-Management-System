@@ -896,17 +896,51 @@ button, input, select, textarea {
     }
 
 .workspace-pending-invitations {
-    display: grid;
-    gap: var(--tf-space-2);
     margin-top: var(--tf-space-4);
 }
 
-    .workspace-pending-invitations h3 {
+    .workspace-invitations-toggle {
+        display: flex;
+        align-items: center;
+        min-height: 1.5rem;
+        border-radius: var(--tf-radius-sm);
+        cursor: pointer;
+        list-style: none;
+    }
+
+    .workspace-invitations-toggle::-webkit-details-marker {
+        display: none;
+    }
+
+    .workspace-invitations-toggle:focus-visible {
+        outline: 2px solid var(--tf-primary);
+        outline-offset: 2px;
+    }
+
+    .workspace-invitations-toggle h3 {
+        display: flex;
+        align-items: center;
+        gap: var(--tf-space-2);
         margin: 0;
         color: var(--tf-text);
         font-size: 0.95rem;
         font-weight: 600;
     }
+
+    .workspace-invitations-toggle i {
+        color: var(--tf-text-muted);
+        font-size: 0.75rem;
+    }
+
+    .workspace-pending-invitations[open] .workspace-invitations-toggle i {
+        transform: rotate(90deg);
+    }
+
+.workspace-invitation-rows {
+    display: grid;
+    gap: var(--tf-space-2);
+    margin-top: var(--tf-space-2);
+}
 
 .workspace-invitation-item {
     display: flex;
@@ -1120,11 +1154,15 @@ button, input, select, textarea {
     background: var(--tf-surface);
     color: var(--tf-text);
     box-shadow: var(--tf-shadow-sm);
+    cursor: default;
+}
+
+summary.tf-workspace-switcher__toggle {
     cursor: pointer;
     list-style: none;
 }
 
-    .tf-workspace-switcher__toggle::-webkit-details-marker {
+    summary.tf-workspace-switcher__toggle::-webkit-details-marker {
         display: none;
     }
 

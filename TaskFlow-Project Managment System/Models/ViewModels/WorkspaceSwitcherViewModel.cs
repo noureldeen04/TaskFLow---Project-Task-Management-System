@@ -6,5 +6,7 @@ namespace TaskFlow_Project_Managment_System.Models.ViewModels
     {
         public List<WorkSpace> Workspaces { get; set; } = new();
         public int? SelectedWorkspaceId { get; set; }
+        public bool CanSwitch { get; init; }
+        public string? MembershipWorkspaceName { get; init; }
     }
 }

@@ -53,18 +53,21 @@
             </div>
         </section>
 
+        @if (ViewData["CanManageProjects"] is true)
+        {
         <section class="tf-card project-form-card" aria-labelledby="permission-settings-heading">
             <div class="tf-card-header">
                 <h2 class="project-section-heading" id="permission-settings-heading">View/Edit Permissions</h2>
                 <p class="project-section-description">Review project access configuration separately from general details.</p>
             </div>
             <div class="tf-card-body project-permission-summary">
-                <p>Permission configuration is managed on its own page. These settings are stored for future authorization work and do not restrict access today.</p>
+                <p>Choose who can view and edit this project.</p>
                 <a asp-controller="Project" asp-action="Permissions" asp-route-id="@Model.Id" class="btn tf-btn-outline">
                     View/Edit Permissions <i class="bi bi-arrow-right" aria-hidden="true"></i>
                 </a>
             </div>
         </section>
+        }
 
         <div class="project-form-actions">
             <a asp-controller="Project" asp-action="Details" asp-route-id="@Model.Id" class="btn tf-btn-outline">Cancel</a>

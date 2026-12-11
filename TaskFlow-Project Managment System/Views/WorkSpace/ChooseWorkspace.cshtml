@@ -1,0 +1,19 @@
+@{
+    ViewData["Title"] = "My Workspace";
+}
+
+<section class="workspace-page">
+    <div class="workspace-form-card">
+        <h1>My Workspace</h1>
+        @if (ViewData["CanSwitchWorkspace"] is true)
+        {
+            <p>Choose a workspace to open it.</p>
+            @await Component.InvokeAsync("WorkspaceSwitcher")
+        }
+        else
+        {
+            <p>No workspace is currently active.</p>
+            <a asp-action="Index" class="btn tf-btn-outline">View workspaces</a>
+        }
+    </div>
+</section>

@@ -117,18 +117,7 @@ public sealed class AccountController(
             EmailConfirmed = false,
             WorkspaceRole = WorkspaceRole.Member
         };
-        IdentityResult createResult;
-        try
-        {
-            createResult = await userManager.CreateAsync(user, model.Password);
-        }
-        catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception))
-        {
-            // A parallel registration may have inserted the same normalized username after
-            // the email lookup. Never create a duplicate account.
-            return DuplicateEmail(model);
-        }
-
+        var createResult = await CreateRegisteredUserAsync(user, model.Password);
         if (!createResult.Succeeded)
         {
             if (createResult.Errors.Any(error => error.Code is "DuplicateEmail" or "DuplicateUserName"))
@@ -142,6 +131,40 @@ public sealed class AccountController(
 
         TempData["StatusMessage"] = "Account created. Enter the 6-digit code from your email to verify your address.";
         return RedirectToAction(nameof(VerifyEmail), new { ticket = CreateVerifyTicket(model.Email, model.Invited) });
+    }
+
+    private async Task<IdentityResult> CreateRegisteredUserAsync(User user, string password)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        try
+        {
+            var result = await userManager.CreateAsync(user, password);
+            if (!result.Succeeded) return result;
+        }
+        catch (DbUpdateException exception) when (IsUniqueConstraintViolation(exception))
+        {
+            // A parallel registration may have inserted the same normalized username after
+            // the email lookup. Never create a duplicate account.
+            return IdentityResult.Failed(userManager.ErrorDescriber.DuplicateEmail(user.Email!));
+        }
+
+        try
+        {
+            var assignment = await userManager.AddToRoleAsync(user, SystemRoles.User);
+            if (assignment.Succeeded)
+            {
+                await transaction.CommitAsync();
+                return IdentityResult.Success;
+            }
+            logger.LogError("Registration role assignment failed with Identity errors {Codes}.",
+                string.Join(", ", assignment.Errors.Select(error => error.Code)));
+        }
+        catch (Exception exception) when (exception is DbUpdateException or InvalidOperationException)
+        {
+            logger.LogError(exception, "Could not assign the default registration role.");
+        }
+
+        return IdentityResult.Failed(new IdentityError { Description = "Unable to complete registration. Please try again later." });
     }
 
     [AllowAnonymous, HttpGet]

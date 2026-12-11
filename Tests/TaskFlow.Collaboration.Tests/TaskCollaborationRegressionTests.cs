@@ -37,10 +37,10 @@ public sealed class TaskCollaborationRegressionTests
         Assert.DoesNotContain("/Task/AddComment", html);
         Assert.DoesNotContain("/Task/UploadAttachment", html);
 
-        using var ownWorkspace = await fixture.PostAsync("/WorkSpace/Select/10", []);
+        using var ownWorkspace = await fixture.PostAsync("/WorkSpace/MyWorkspace", []);
         Assert.Equal(HttpStatusCode.Redirect, ownWorkspace.StatusCode);
-        Assert.Contains(ownWorkspace.Headers.GetValues("Set-Cookie"), value => value.StartsWith("SelectedWorkspaceId=10;"));
+        Assert.Equal("/WorkSpace/Details/10", ownWorkspace.Headers.Location?.OriginalString);
         using var otherWorkspace = await fixture.PostAsync("/WorkSpace/Select/20", []);
-        Assert.Equal(HttpStatusCode.NotFound, otherWorkspace.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, otherWorkspace.StatusCode);
     }
 }

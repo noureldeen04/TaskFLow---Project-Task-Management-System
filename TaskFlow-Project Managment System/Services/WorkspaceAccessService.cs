@@ -1,26 +1,32 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using TaskFlow_Project_Managment_System.Context;
 using TaskFlow_Project_Managment_System.Models;
-using TaskFlow_Project_Managment_System.Models.Enums;
 
 namespace TaskFlow_Project_Managment_System.Services;
 
-public sealed record WorkspaceAccess(int WorkspaceId, bool IsOwner, bool IsMember, WorkspaceRole EffectiveRole)
+public sealed record WorkspaceAccess(int WorkspaceId, bool IsOwner, bool IsMember, bool IsAdmin)
 {
-    public bool IsOwnerOrAdmin => IsOwner || EffectiveRole == WorkspaceRole.Admin;
+    public bool IsOwnerOrAdmin => IsOwner || IsAdmin;
+    public bool CanDelete => IsOwner && !IsAdmin;
+    public bool CanRename => IsOwner && !IsAdmin;
 }
 
 public sealed class WorkspaceAccessService(
     WorkFlowContext db,
     UserManager<User> userManager,
-    IHttpContextAccessor httpContextAccessor)
+    IHttpContextAccessor httpContextAccessor,
+    IDataProtectionProvider dataProtection)
 {
     private const string SelectionCookie = "SelectedWorkspaceId";
+    private static readonly TimeSpan SelectionLifetime = TimeSpan.FromDays(30);
     private Task<User?>? _currentUser;
     private Task<int?>? _selectedWorkspaceId;
+    private Task<bool>? _isAdmin;
 
     public Task<User?> GetCurrentUserAsync() => _currentUser ??=
         httpContextAccessor.HttpContext?.User is { Identity.IsAuthenticated: true } principal
@@ -29,13 +35,45 @@ public sealed class WorkspaceAccessService(
 
     public async Task<int?> GetCurrentUserIdAsync() => (await GetCurrentUserAsync())?.Id;
 
+    private Task<bool> IsAdminAsync(User user) => _isAdmin ??= userManager.IsInRoleAsync(user, SystemRoles.Admin);
+
+    public async Task<bool> IsCurrentUserAdminAsync() =>
+        await GetCurrentUserAsync() is { } user && await IsAdminAsync(user);
+
+    public async Task<bool> IsCurrentUserWorkspaceOwnerAsync() =>
+        await GetCurrentUserIdAsync() is int userId &&
+        await db.WorkSpaces.AnyAsync(workspace => workspace.OwnerId == userId);
+
+    public async Task<string?> GetMembershipWorkspaceNameAsync() =>
+        (await GetCurrentUserAsync())?.WorkspaceId is int workspaceId
+            ? await db.WorkSpaces.Where(workspace => workspace.Id == workspaceId)
+                .Select(workspace => workspace.Name).SingleOrDefaultAsync()
+            : null;
+
+    public async Task<int?> GetMyWorkspaceIdAsync()
+    {
+        var user = await GetCurrentUserAsync();
+        if (user is null) return null;
+        if (!await IsAdminAsync(user) && user.WorkspaceId is int membershipId &&
+            await GetAccessAsync(membershipId) is not null) return membershipId;
+
+        return await GetSelectedWorkspaceIdAsync();
+    }
+
     public async Task<IQueryable<WorkSpace>> QueryAccessibleWorkspacesAsync()
     {
         var user = await GetCurrentUserAsync();
-        return user is null
-            ? db.WorkSpaces.Where(workspace => false)
-            : db.WorkSpaces.Where(workspace =>
-                workspace.OwnerId == user.Id || workspace.Id == user.WorkspaceId);
+        if (user is null) return db.WorkSpaces.Where(workspace => false);
+        if (await IsAdminAsync(user)) return db.WorkSpaces;
+        return db.WorkSpaces.Where(workspace => workspace.OwnerId == user.Id || workspace.Id == user.WorkspaceId);
+    }
+
+    public async Task<IQueryable<WorkSpace>> QueryManageableWorkspacesAsync()
+    {
+        var user = await GetCurrentUserAsync();
+        if (user is null) return db.WorkSpaces.Where(workspace => false);
+        if (await IsAdminAsync(user)) return db.WorkSpaces;
+        return db.WorkSpaces.Where(workspace => workspace.OwnerId == user.Id);
     }
 
     public async Task<WorkspaceAccess?> GetAccessAsync(int workspaceId)
@@ -43,9 +81,12 @@ public sealed class WorkspaceAccessService(
         var user = await GetCurrentUserAsync();
         if (user is null || workspaceId <= 0) return null;
 
-        var workspace = await (await QueryAccessibleWorkspacesAsync())
-            .AsNoTracking()
-            .FirstOrDefaultAsync(item => item.Id == workspaceId);
+        var isAdmin = await IsAdminAsync(user);
+        var workspace = await db.WorkSpaces.AsNoTracking()
+            .Where(item => item.Id == workspaceId &&
+                (isAdmin || item.OwnerId == user.Id || item.Id == user.WorkspaceId))
+            .Select(item => new { item.Id, item.OwnerId })
+            .SingleOrDefaultAsync();
         if (workspace is null) return null;
 
         var isOwner = workspace.OwnerId == user.Id;
@@ -53,7 +94,7 @@ public sealed class WorkspaceAccessService(
             workspace.Id,
             isOwner,
             workspace.Id == user.WorkspaceId,
-            isOwner ? WorkspaceRole.Admin : user.WorkspaceRole);
+            isAdmin);
     }
 
     public Task<int?> GetSelectedWorkspaceIdAsync() =>
@@ -62,14 +103,16 @@ public sealed class WorkspaceAccessService(
     public async Task<bool> TrySelectAsync(int workspaceId)
     {
         var httpContext = httpContextAccessor.HttpContext;
-        if (httpContext is null || await GetAccessAsync(workspaceId) is null) return false;
+        var user = await GetCurrentUserAsync();
+        if (httpContext is null || user is null || await GetAccessAsync(workspaceId) is null) return false;
 
         httpContext.Response.Cookies.Append(
             SelectionCookie,
-            workspaceId.ToString(CultureInfo.InvariantCulture),
+            SelectionProtector(user.Id.ToString(CultureInfo.InvariantCulture))
+                .Protect(workspaceId.ToString(CultureInfo.InvariantCulture), SelectionLifetime),
             new CookieOptions
             {
-                Expires = DateTimeOffset.UtcNow.AddDays(30),
+                Expires = DateTimeOffset.UtcNow.Add(SelectionLifetime),
                 HttpOnly = true,
                 IsEssential = true,
                 SameSite = SameSiteMode.Lax,
@@ -84,7 +127,8 @@ public sealed class WorkspaceAccessService(
     {
         var httpContext = httpContextAccessor.HttpContext;
         if (httpContext is not null &&
-            TryParseWorkspaceId(httpContext.Request.Cookies[SelectionCookie], out var savedId) &&
+            userManager.GetUserId(httpContext.User) is string userId &&
+            ReadSelectedId(httpContext, userId) is int savedId &&
             savedId == workspaceId)
         {
             ClearSelectionCookie(httpContext);
@@ -98,8 +142,7 @@ public sealed class WorkspaceAccessService(
         var user = await GetCurrentUserAsync();
         if (httpContext is null || user is null) return null;
 
-        if (httpContext.Request.Cookies.TryGetValue(SelectionCookie, out var savedSelection) &&
-            TryParseWorkspaceId(savedSelection, out var savedId) &&
+        if (ReadSelectedId(httpContext, user.Id.ToString(CultureInfo.InvariantCulture)) is int savedId &&
             await GetAccessAsync(savedId) is not null)
             return savedId;
 
@@ -111,8 +154,22 @@ public sealed class WorkspaceAccessService(
         return candidates.Count == 1 ? candidates[0] : null;
     }
 
-    private static bool TryParseWorkspaceId(string? value, out int id) =>
-        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id > 0;
+    private int? ReadSelectedId(HttpContext httpContext, string userId)
+    {
+        if (!httpContext.Request.Cookies.TryGetValue(SelectionCookie, out var cookie)) return null;
+        try
+        {
+            var value = SelectionProtector(userId).Unprotect(cookie);
+            return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 ? id : null;
+        }
+        catch (Exception exception) when (exception is CryptographicException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    private ITimeLimitedDataProtector SelectionProtector(string userId) =>
+        dataProtection.CreateProtector("TaskFlow.WorkspaceSelection.v1", userId).ToTimeLimitedDataProtector();
 
     private static void ClearSelectionCookie(HttpContext httpContext) =>
         httpContext.Response.Cookies.Delete(SelectionCookie, new CookieOptions { Path = "/" });

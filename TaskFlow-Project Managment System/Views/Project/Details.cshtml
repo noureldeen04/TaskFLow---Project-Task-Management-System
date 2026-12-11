@@ -33,13 +33,13 @@
                     <i class="bi bi-bar-chart-steps" aria-hidden="true"></i> Project timeline
                 </a>
             }
-            @if (canManageProjects)
+            @if (ViewData["CanEditProject"] is true)
             {
                 <a asp-controller="Project" asp-action="Settings" asp-route-id="@Model.Id" class="btn tf-btn-primary">
                     <i class="bi bi-sliders" aria-hidden="true"></i> Project settings
                 </a>
             }
-            <a asp-controller="Project" asp-action="Index" class="btn tf-btn-outline">
+            <a asp-controller="Project" asp-action="Index" asp-route-workspaceId="@ViewData["WorkspaceId"]" class="btn tf-btn-outline">
                 <i class="bi bi-arrow-left" aria-hidden="true"></i> All projects
             </a>
         </div>

@@ -13,9 +13,13 @@ public sealed class GanttController(GanttBL gantt, ProjectBL projects, Workspace
     {
         if (!ModelState.IsValid || id is <= 0) return NotFound();
         if (await workspaceAccess.GetCurrentUserIdAsync() is null) return Challenge();
-        if (await workspaceAccess.GetSelectedWorkspaceIdAsync() is null)
-            return RedirectToAction("Index", "WorkSpace");
-        if (id is null) return View("Projects", await projects.GetProjectsAsync(archived: false));
+        if (id is null)
+        {
+            if (await workspaceAccess.GetSelectedWorkspaceIdAsync() is null)
+                return RedirectToAction("Index", "WorkSpace");
+
+            return View("Projects", await projects.GetProjectsAsync(archived: false));
+        }
 
         var page = await gantt.GetProjectTimelineAsync(id.Value, cancellationToken);
         return page is null ? NotFound() : View(page);

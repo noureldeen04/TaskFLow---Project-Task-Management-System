@@ -135,6 +135,7 @@ public class AttachmentTests
         using var denied = await fixture.PostAsync("/Task/DeleteAttachment", DeleteFields(), userId: 5);
         Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
         Assert.True(File.Exists(path));
+        await fixture.AssignRoleAsync(3, SystemRoles.Admin);
         using var removed = await fixture.PostAsync("/Task/DeleteAttachment", DeleteFields(), userId: 3);
         Assert.Equal(HttpStatusCode.Redirect, removed.StatusCode);
         Assert.False(File.Exists(path));

@@ -17,6 +17,7 @@ namespace TaskFlow_Project_Managment_System.Services
         private readonly AttachmentStorage _attachmentStorage;
         private readonly ActivityLogService _activityLog;
         private Task<WorkspaceAccess?>? _selectedAccess;
+        private (int Id, Task<WorkspaceAccess?> Access)? _projectAccess;
 
         public ProjectBL(
               WorkFlowContext context,
@@ -38,31 +39,87 @@ namespace TaskFlow_Project_Managment_System.Services
                 ? await _workspaceAccess.GetAccessAsync(workspaceId)
                 : null;
 
-        private async Task<IQueryable<Project>> QuerySelectedProjectsAsync(bool requireManagement = false)
+        public async Task<WorkspaceAccess?> GetWorkspaceAccessAsync(int? requestedId)
         {
-            var access = await GetSelectedAccessAsync();
-            if (access is null || (requireManagement && !access.IsOwnerOrAdmin))
-                return _context.Projects.Where(project => false);
+            var selected = await GetSelectedAccessAsync();
+            if (requestedId is null || selected?.WorkspaceId == requestedId) return selected;
 
-            return _context.Projects.Where(project => project.WorkspaceId == access.WorkspaceId);
+            var requested = await _workspaceAccess.GetAccessAsync(requestedId.Value);
+            return requested is { IsAdmin: true } ? requested : null;
         }
 
-        public async Task<List<ProjectListItemViewModel>> GetProjectsAsync(bool archived) =>
-            await (await QuerySelectedProjectsAsync()).AsNoTracking().Where(project => project.IsArchived == archived)
+        public Task<WorkspaceAccess?> GetProjectWorkspaceAccessAsync(int id)
+        {
+            if (_projectAccess is { } cached && cached.Id == id) return cached.Access;
+            var access = ResolveProjectWorkspaceAccessAsync(id);
+            _projectAccess = (id, access);
+            return access;
+        }
+
+        private async Task<WorkspaceAccess?> ResolveProjectWorkspaceAccessAsync(int id)
+        {
+            if (id <= 0 || await _workspaceAccess.GetCurrentUserIdAsync() is null) return null;
+            var workspaceId = await _context.Projects.Where(project => project.Id == id)
+                .Select(project => (int?)project.WorkspaceId).SingleOrDefaultAsync();
+            return workspaceId is null ? null : await GetWorkspaceAccessAsync(workspaceId);
+        }
+
+        private IQueryable<Project> QueryWorkspaceProjects(
+            int workspaceId, int userId, bool isAdmin, bool requireEdit = false)
+        {
+            var projects = _context.Projects.Where(project => project.WorkspaceId == workspaceId);
+            if (isAdmin) return projects;
+
+            projects = projects.Where(project =>
+                project.CreatedByUserId == userId || project.PermissionSettings == null ||
+                project.PermissionSettings.ViewAccess == ProjectAccessLevel.WorkspaceMembers);
+            return requireEdit
+                ? projects.Where(project => project.CreatedByUserId == userId ||
+                    (project.PermissionSettings != null && project.PermissionSettings.EditAccess == ProjectAccessLevel.WorkspaceMembers))
+                : projects;
+        }
+
+        private async Task<IQueryable<Project>> QueryProjectAsync(int id, bool requireEdit = false, bool requireManagement = false)
+        {
+            var userId = await _workspaceAccess.GetCurrentUserIdAsync();
+            var access = await GetProjectWorkspaceAccessAsync(id);
+            if (userId is null || access is null || (requireManagement && !access.IsOwnerOrAdmin))
+                return _context.Projects.Where(project => false);
+
+            return QueryWorkspaceProjects(access.WorkspaceId, userId.Value, access.IsAdmin, requireEdit || requireManagement)
+                .Where(project => project.Id == id && (!project.IsArchived || access.IsOwnerOrAdmin));
+        }
+
+        // The Gantt picker keeps its existing selected-workspace and visibility rules.
+        public Task<List<ProjectListItemViewModel>> GetProjectsAsync(bool archived) =>
+            ListProjectsAsync(archived, null, allowAdminOverride: false);
+
+        public Task<List<ProjectListItemViewModel>> GetProjectsAsync(bool archived, int workspaceId) =>
+            ListProjectsAsync(archived, workspaceId, allowAdminOverride: true);
+
+        private async Task<List<ProjectListItemViewModel>> ListProjectsAsync(bool archived, int? workspaceId, bool allowAdminOverride)
+        {
+            var access = await GetWorkspaceAccessAsync(workspaceId);
+            var userId = await _workspaceAccess.GetCurrentUserIdAsync();
+            if (access is null || userId is null || (archived && !access.IsOwnerOrAdmin)) return [];
+
+            var isAdmin = allowAdminOverride && access.IsAdmin;
+            var editable = QueryWorkspaceProjects(access.WorkspaceId, userId.Value, isAdmin, requireEdit: true);
+            var canManageWorkspace = access.IsOwnerOrAdmin;
+            return await QueryWorkspaceProjects(access.WorkspaceId, userId.Value, isAdmin).AsNoTracking()
+                .Where(project => project.IsArchived == archived)
                 .OrderByDescending(project => project.CreatedAt)
                 .Select(project => new ProjectListItemViewModel
                 {
-                    Id = project.Id,
-                    Name = project.Name,
-                    Description = project.Description,
-                    Template = project.Template,
-                    CreatedAt = project.CreatedAt,
-                    IsArchived = project.IsArchived
+                    Id = project.Id, Name = project.Name, Description = project.Description,
+                    Template = project.Template, CreatedAt = project.CreatedAt, IsArchived = project.IsArchived,
+                    CanManage = canManageWorkspace && editable.Any(item => item.Id == project.Id)
                 }).ToListAsync();
+        }
 
-        public async Task<string?> GetSelectedWorkspaceNameAsync()
+        public async Task<string?> GetSelectedWorkspaceNameAsync(int? workspaceId = null)
         {
-            var access = await GetSelectedAccessAsync();
+            var access = await GetWorkspaceAccessAsync(workspaceId);
             if (access?.IsOwnerOrAdmin != true) return null;
 
             return await (await _workspaceAccess.QueryAccessibleWorkspacesAsync())
@@ -71,10 +128,20 @@ namespace TaskFlow_Project_Managment_System.Services
                 .FirstOrDefaultAsync();
         }
 
-        public async Task<(int? ProjectId, IReadOnlyDictionary<string, string> Errors)> CreateAsync(ProjectCreateViewModel model)
+        public async Task<bool> CanViewProjectAsync(int projectId) =>
+            await (await QueryProjectAsync(projectId)).AnyAsync();
+
+        public async Task<bool> CanEditProjectAsync(int projectId) =>
+            await (await QueryProjectAsync(projectId, requireEdit: true)).AnyAsync();
+
+        public async Task<bool> CanManageProjectAsync(int projectId) =>
+            await (await QueryProjectAsync(projectId, requireManagement: true)).AnyAsync();
+
+        public async Task<(int? ProjectId, IReadOnlyDictionary<string, string> Errors)> CreateAsync(
+            ProjectCreateViewModel model, int? workspaceId = null)
         {
             var errors = new Dictionary<string, string>();
-            var access = await GetSelectedAccessAsync();
+            var access = await GetWorkspaceAccessAsync(workspaceId);
             var creatorUserId = await _workspaceAccess.GetCurrentUserIdAsync();
             if (access?.IsOwnerOrAdmin != true || creatorUserId is null || model.WorkspaceId != access.WorkspaceId)
             {
@@ -119,45 +186,53 @@ namespace TaskFlow_Project_Managment_System.Services
 
         public async Task<ProjectDetailsViewModel?> GetDetailsAsync(int id)
         {
-            var projects = await QuerySelectedProjectsAsync();
-            var details = from item in projects.AsNoTracking()
-                          where item.Id == id
-                          let activeTasks = item.ProjectTasks.Where(task =>
-                              !task.IsArchived && !task.BoardColumn.IsArchived && !task.BoardColumn.Board.IsArchived &&
-                              task.BoardColumn.Board.ProjectId == item.Id)
-                          select new ProjectDetailsViewModel
-                          {
-                              Id = item.Id,
-                              Name = item.Name,
-                              Description = item.Description,
-                              Template = item.Template,
-                              CreatedAt = item.CreatedAt,
-                              WorkspaceName = item.workSpaces.Name,
-                              CreatorName = item.Users.FullName,
-                              IsArchived = item.IsArchived,
-                              BoardCount = item.Boards.Count(board => !board.IsArchived),
-                              TaskCount = activeTasks.Count(task =>
-                                  (task.BoardColumn.Status == TaskState.ToDo || task.BoardColumn.Status == TaskState.InProgress ||
-                                   task.BoardColumn.Status == TaskState.Review || task.BoardColumn.Status == TaskState.Done)),
-                              CompletedTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.Done),
-                              InProgressTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.InProgress),
-                              PendingTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.ToDo),
-                              ReviewTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.Review)
-                          };
-            return await details.FirstOrDefaultAsync();
+            var project = await (await QueryProjectAsync(id))
+                .Include(p => p.workSpaces)
+                .Include(p => p.Users)
+                .Include(p => p.Boards)
+                .Include(p => p.ProjectTasks)
+                    .ThenInclude(t => t.BoardColumn)
+                    .ThenInclude(c => c.Board)
+                .AsNoTracking()
+                .SingleOrDefaultAsync();
+
+            if (project is null) return null;
+
+            var activeTasks = project.ProjectTasks.Where(task =>
+                !task.IsArchived && !task.BoardColumn.IsArchived && !task.BoardColumn.Board.IsArchived &&
+                task.BoardColumn.Board.ProjectId == project.Id);
+
+            return new ProjectDetailsViewModel
+            {
+                Id = project.Id,
+                Name = project.Name,
+                Description = project.Description,
+                Template = project.Template,
+                CreatedAt = project.CreatedAt,
+                WorkspaceName = project.workSpaces.Name,
+                CreatorName = project.Users.FullName,
+                IsArchived = project.IsArchived,
+                BoardCount = project.Boards.Count(board => !board.IsArchived),
+                TaskCount = activeTasks.Count(task =>
+                    (task.BoardColumn.Status == TaskState.ToDo || task.BoardColumn.Status == TaskState.InProgress ||
+                     task.BoardColumn.Status == TaskState.Review || task.BoardColumn.Status == TaskState.Done)),
+                CompletedTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.Done),
+                InProgressTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.InProgress),
+                PendingTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.ToDo),
+                ReviewTaskCount = activeTasks.Count(task => task.BoardColumn.Status == TaskState.Review)
+            };
         }
 
         public async Task<ProjectSettingsViewModel?> GetSettingsAsync(int id) =>
-            await (await QuerySelectedProjectsAsync(requireManagement: true)).AsNoTracking()
-            .Where(item => item.Id == id).Select(item => new ProjectSettingsViewModel
+            await (await QueryProjectAsync(id, requireEdit: true)).AsNoTracking()
+            .Select(item => new ProjectSettingsViewModel
             { Id = item.Id, Name = item.Name, Description = item.Description, WorkspaceId = item.WorkspaceId, WorkspaceName = item.workSpaces.Name })
             .FirstOrDefaultAsync();
 
         public async Task<(bool Updated, bool NotFound, IReadOnlyDictionary<string, string> Errors)> UpdateSettingsAsync(int id, ProjectSettingsViewModel model)
         {
             var errors = new Dictionary<string, string>();
-            var projects = await QuerySelectedProjectsAsync(requireManagement: true);
-            var project = await projects.FirstOrDefaultAsync(item => item.Id == id);
+            var project = await (await QueryProjectAsync(id, requireEdit: true)).SingleOrDefaultAsync();
             if (project is null) return (false, true, errors);
             if (model.WorkspaceId != project.WorkspaceId)
             {
@@ -198,8 +273,8 @@ namespace TaskFlow_Project_Managment_System.Services
         }
 
         public async Task<ProjectPermissionsViewModel?> GetPermissionsAsync(int id) =>
-            await (await QuerySelectedProjectsAsync(requireManagement: true)).AsNoTracking()
-            .Where(project => project.Id == id).Select(project => new ProjectPermissionsViewModel
+            await (await QueryProjectAsync(id, requireManagement: true)).AsNoTracking()
+            .Select(project => new ProjectPermissionsViewModel
             {
                 ProjectId = project.Id,
                 ProjectName = project.Name,
@@ -217,8 +292,8 @@ namespace TaskFlow_Project_Managment_System.Services
                 errors[nameof(model.EditAccess)] = "Choose a supported edit access setting.";
             if (errors.Count > 0) return (false, false, errors);
 
-            var projects = await QuerySelectedProjectsAsync(requireManagement: true);
-            var project = await projects.Include(item => item.PermissionSettings).FirstOrDefaultAsync(item => item.Id == id);
+            var project = await (await QueryProjectAsync(id, requireManagement: true))
+                .Include(item => item.PermissionSettings).SingleOrDefaultAsync();
             if (project is null) return (false, true, errors);
 
             var settings = project.PermissionSettings ?? new ProjectPermissionSettings { ProjectId = id };
@@ -261,9 +336,8 @@ namespace TaskFlow_Project_Managment_System.Services
         {
             var userId = await _workspaceAccess.GetCurrentUserIdAsync();
             if (userId is null) return false;
-            var projects = await QuerySelectedProjectsAsync(requireManagement: true);
             await using var transaction = await _context.Database.BeginTransactionAsync();
-            var project = await projects.FirstOrDefaultAsync(item => item.Id == id);
+            var project = await (await QueryProjectAsync(id, requireManagement: true)).SingleOrDefaultAsync();
             if (project is null) return false;
             if (project.IsArchived) return true;
             var archivedAt = DateTime.UtcNow;
@@ -292,9 +366,8 @@ namespace TaskFlow_Project_Managment_System.Services
 
         public async Task<bool> RestoreAsync(int id)
         {
-            var projects = await QuerySelectedProjectsAsync(requireManagement: true);
             await using var transaction = await _context.Database.BeginTransactionAsync();
-            var project = await projects.FirstOrDefaultAsync(item => item.Id == id);
+            var project = await (await QueryProjectAsync(id, requireManagement: true)).SingleOrDefaultAsync();
             if (project is null) return false;
             var cascadeTimestamp = project.ArchivedAt;
             if (cascadeTimestamp.HasValue)
@@ -325,9 +398,8 @@ namespace TaskFlow_Project_Managment_System.Services
 
         public async Task<bool> DeleteAsync(int id)
         {
-            var projects = await QuerySelectedProjectsAsync(requireManagement: true);
             await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-            var project = await projects.FirstOrDefaultAsync(item => item.Id == id);
+            var project = await (await QueryProjectAsync(id, requireManagement: true)).SingleOrDefaultAsync();
             if (project is null) return false;
 
             // Clear no-action/restrict dependents first. All selected rows are owned by this project.

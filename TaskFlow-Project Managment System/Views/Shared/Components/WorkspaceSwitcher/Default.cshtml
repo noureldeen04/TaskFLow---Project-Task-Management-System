@@ -1,5 +1,21 @@
 ﻿@model TaskFlow_Project_Managment_System.Models.ViewModels.WorkspaceSwitcherViewModel
 
+@if (!Model.CanSwitch)
+{
+    if (Model.MembershipWorkspaceName is string name)
+    {
+        <div class="tf-workspace-switcher" data-membership-workspace>
+            <div class="tf-workspace-switcher__toggle">
+                <span class="tf-workspace-switcher__name">
+                    <i class="bi bi-briefcase" aria-hidden="true"></i>
+                    <span>@name</span>
+                </span>
+            </div>
+        </div>
+    }
+    return;
+}
+
 @{
     var selectedWorkspace = Model.Workspaces
         .FirstOrDefault(workspace => workspace.Id == Model.SelectedWorkspaceId);
@@ -52,6 +68,11 @@
                     </button>
                 </form>
             }
+        }
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            <a asp-controller="WorkSpace" asp-action="Create"
+               class="tf-workspace-switcher__option text-decoration-none">Create Workspace</a>
         }
     </div>
 </details>

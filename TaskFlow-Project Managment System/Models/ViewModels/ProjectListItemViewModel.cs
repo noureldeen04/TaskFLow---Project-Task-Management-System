@@ -10,5 +10,6 @@ namespace TaskFlow_Project_Managment_System.Models.ViewModels
         public ProjectTemplate Template { get; init; }
         public DateTime CreatedAt { get; init; }
         public bool IsArchived { get; init; }
+        public bool CanManage { get; init; }
     }
 }
