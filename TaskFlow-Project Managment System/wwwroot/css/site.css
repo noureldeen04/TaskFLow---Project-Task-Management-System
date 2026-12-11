@@ -1519,3 +1519,38 @@ summary.tf-workspace-switcher__toggle {
     }
 }
 
+.task-list-link,
+.project-list-copy .project-list-name {
+    background: var(--tf-surface-subtle);
+    border: 1px solid var(--tf-border);
+    border-radius: 4px;
+    box-sizing: border-box;
+    color: var(--tf-text);
+    display: block;
+    font-size: .875rem;
+    font-weight: 600;
+    height: 36px;
+    line-height: 34px;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    padding: 0 .75rem;
+    text-align: start;
+    text-decoration: none;
+    text-overflow: ellipsis;
+    transition: background-color .15s ease, border-color .15s ease;
+    white-space: nowrap;
+}
+.task-list-link { width: clamp(10rem, 20vw, 19rem); }
+.task-list-link:hover,
+.project-list-copy:hover .project-list-name {
+    background: var(--tf-surface-hover);
+    border-color: var(--tf-primary);
+    color: var(--tf-text);
+}
+.task-list-link:focus-visible,
+.project-list-copy:focus-visible .project-list-name {
+    outline: 2px solid var(--tf-primary);
+    outline-offset: 2px;
+}
+.gantt-project-selector { margin: 1rem 0; max-width: 420px; }

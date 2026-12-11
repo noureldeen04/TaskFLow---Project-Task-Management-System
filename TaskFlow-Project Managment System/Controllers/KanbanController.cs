@@ -6,7 +6,8 @@ using TaskFlow_Project_Managment_System.Services;
 namespace TaskFlow_Project_Managment_System.Controllers;
 
 [Authorize]
-public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspaceAccess) : Controller
+public class KanbanController(KanbanBL kanbanBL, ProjectBL projects, ProjectSelectionService projectSelection,
+    WorkspaceAccessService workspaceAccess) : Controller
 {
     [NonAction]
     public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
@@ -46,10 +47,27 @@ public class KanbanController(KanbanBL kanbanBL, WorkspaceAccessService workspac
     [HttpGet]
     public async Task<IActionResult> Index(int? projectId, int? boardId)
     {
+        var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
+        if (workspaceId is null) return RedirectToAction("Index", "WorkSpace");
+        var authorizedProjects = await projects.GetProjectsAsync(archived: false, workspaceId.Value);
+        var authorizedProjectIds = authorizedProjects.Select(project => project.Id).ToArray();
+        if (projectId is int requestedProjectId && !authorizedProjectIds.Contains(requestedProjectId))
+        {
+            projectId = null;
+            boardId = null;
+        }
+
+        projectId ??= await projectSelection.GetSelectedProjectIdAsync(workspaceId.Value, authorizedProjectIds);
+        if (projectId is null && boardId is null)
+            projectId = authorizedProjects.FirstOrDefault()?.Id;
+
+        if (projectId is int selectedProjectId)
+            await projectSelection.SelectAsync(workspaceId.Value, selectedProjectId, authorizedProjectIds);
+
         var page = await kanbanBL.GetBoardAsync(projectId, boardId);
         if (page is null) return NotFound();
         ViewBag.CanManage = await workspaceAccess.CanManageSelectedWorkspaceAsync();
-        ViewBag.Projects = page.Projects;
+        ViewBag.Projects = authorizedProjects;
         if (page.Board is not null) ViewBag.Board = page.Board;
         if (page.Project is not null) ViewBag.ProjectId = page.Project.Id;
         return View(page.Project);
