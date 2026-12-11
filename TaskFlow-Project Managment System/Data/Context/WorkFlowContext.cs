@@ -40,11 +40,11 @@ namespace TaskFlow_Project_Managment_System.Data.Context
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            // Apply all configurations from the assembly containing the WorkFlowContext class
-            modelBuilder.ApplyConfigurationsFromAssembly(typeof(WorkFlowContext).Assembly);
-
             // Identity's own mappings must run first; the configurations below build on them.
             base.OnModelCreating(modelBuilder);
+
+            // Apply all configurations from the assembly containing the WorkFlowContext class
+            modelBuilder.ApplyConfigurationsFromAssembly(typeof(WorkFlowContext).Assembly);
         }
     }
 }

@@ -67,16 +67,23 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
             builder.Services.AddTransient<IAccountEmailSender, SmtpAccountEmailSender>();
         }
         builder.Services.AddAuthorization();
+        builder.Services.AddMemoryCache();
         builder.Services.AddSignalR();
+        // Keep in step with Program.cs (background/hosted services are left out on purpose).
         builder.Services.AddScoped<WorkspaceAccessService>();
+        builder.Services.AddScoped<ActivityLogService>();
+        builder.Services.AddScoped<NotificationService>();
         builder.Services.AddScoped<TaskBL>();
         builder.Services.AddScoped<ProjectBL>();
         builder.Services.AddScoped<GanttBL>();
         builder.Services.AddScoped<KanbanBL>();
+        builder.Services.AddScoped<TimeTrackingBL>();
+        builder.Services.AddScoped<DashboardBL>();
         builder.Services.AddScoped<WorkspaceInvitationService>();
         builder.Services.AddScoped<TaskDiscussion>();
         builder.Services.AddSingleton<DiscussionContent>();
         builder.Services.AddSingleton<AttachmentStorage>();
+        builder.Services.AddSingleton<BoardPresenceTracker>();
         configureServices?.Invoke(builder.Services);
 
         var app = builder.Build();

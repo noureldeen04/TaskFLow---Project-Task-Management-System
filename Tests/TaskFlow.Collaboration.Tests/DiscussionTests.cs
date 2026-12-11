@@ -62,8 +62,13 @@ public sealed class DiscussionTests
             Assert.False(item.IsRead);
             Assert.Equal($"/Task/Details/1#reply-{reply.Id}", item.RelatedUrl);
         });
+        // The inbox links through /Notifications/Open (which marks the item read) and then redirects to the reply.
+        var inboxNotification = notifications.Single(item => item.UserId == 2);
         using var inbox = await fixture.SendAsync("/Notifications");
-        Assert.Contains($"/Task/Details/1#reply-{reply.Id}", await inbox.Content.ReadAsStringAsync());
+        Assert.Contains($"/Notifications/Open/{inboxNotification.Id}", await inbox.Content.ReadAsStringAsync());
+        using var opened = await fixture.SendAsync($"/Notifications/Open/{inboxNotification.Id}");
+        Assert.Equal(HttpStatusCode.Redirect, opened.StatusCode);
+        Assert.Equal($"/Task/Details/1#reply-{reply.Id}", opened.Headers.Location?.OriginalString);
 
         fields["replyId"] = reply.Id.ToString();
         fields["content"] = fields["content"].Replace("Thanks", "Updated");
