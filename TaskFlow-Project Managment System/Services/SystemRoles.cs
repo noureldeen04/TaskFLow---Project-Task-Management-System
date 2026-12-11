@@ -13,6 +13,27 @@ internal static class SystemRoles
     public const string Admin = "Admin";
     public const string User = "User";
 
+    /// <summary>
+    /// Held by every user who owns at least one workspace (WorkSpace.OwnerId). It gates creating and
+    /// switching workspaces. Ownership of a specific workspace is still decided by OwnerId.
+    /// </summary>
+    public const string Owner = "Owner";
+
+    private static readonly string[] AllRoles = [Admin, User, Owner];
+
+    // Grants Owner when the user owns a workspace; called after a workspace is created.
+    public static async Task<IdentityResult> EnsureOwnerRoleAsync(UserManager<User> users, User user) =>
+        await users.IsInRoleAsync(user, Owner) ? IdentityResult.Success : await users.AddToRoleAsync(user, Owner);
+
+    // Revokes Owner once the user owns no workspace; called after a workspace is deleted.
+    public static async Task<IdentityResult> RemoveOwnerRoleIfNoWorkspacesAsync(
+        UserManager<User> users, WorkFlowContext db, User user)
+    {
+        if (await db.WorkSpaces.AnyAsync(workspace => workspace.OwnerId == user.Id) ||
+            !await users.IsInRoleAsync(user, Owner)) return IdentityResult.Success;
+        return await users.RemoveFromRoleAsync(user, Owner);
+    }
+
     // Use the caller's transaction so the account role and workspace membership commit together.
     public static async Task<IdentityResult> SetRoleAsync(UserManager<User> users, User user, string role)
     {
@@ -38,10 +59,11 @@ internal static class SystemRoles
         var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
         if (!int.TryParse(users.GetUserId(principal), out var userId)) return;
         var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
-        var roles = await ReadRoles(db).Where(role => role.UserId == userId)
-            .Select(role => role.Name).ToListAsync(context.HttpContext.RequestAborted);
-        if (principal.IsInRole(Admin) == roles.Contains(Admin) &&
-            principal.IsInRole(User) == roles.Contains(User)) return;
+        var roles = await (from membership in db.UserRoles
+                           join role in db.Roles on membership.RoleId equals role.Id
+                           where membership.UserId == userId && AllRoles.Contains(role.Name!)
+                           select role.Name!).ToListAsync(context.HttpContext.RequestAborted);
+        if (AllRoles.All(role => principal.IsInRole(role) == roles.Contains(role))) return;
 
         var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<User>>();
         var user = await signIn.ValidateSecurityStampAsync(principal);
@@ -70,7 +92,7 @@ internal static class SystemRoles
 
     public static async Task InitializeAsync(IServiceScopeFactory scopes)
     {
-        foreach (var name in new[] { Admin, User })
+        foreach (var name in AllRoles)
         {
             // A failed concurrent insert must not stay tracked when creating the next role.
             await using var scope = scopes.CreateAsyncScope();
@@ -94,6 +116,33 @@ internal static class SystemRoles
 
             throw new InvalidOperationException(
                 $"Could not initialize Identity role '{name}': {string.Join(", ", result.Errors.Select(error => error.Description))}");
+        }
+
+        await SyncOwnerRolesAsync(scopes);
+    }
+
+    // Brings the Owner role in line with workspace ownership, e.g. for owners who existed before the role.
+    private static async Task SyncOwnerRolesAsync(IServiceScopeFactory scopes)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+        var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
+
+        var ownerIds = await db.WorkSpaces.Select(workspace => workspace.OwnerId).Distinct().ToListAsync();
+        var roleHolders = await users.GetUsersInRoleAsync(Owner);
+
+        foreach (var user in await db.Users.Where(user => ownerIds.Contains(user.Id)).ToListAsync())
+            if (roleHolders.All(holder => holder.Id != user.Id))
+                ThrowIfFailed(await users.AddToRoleAsync(user, Owner), user.Id);
+
+        foreach (var user in roleHolders.Where(holder => !ownerIds.Contains(holder.Id)))
+            ThrowIfFailed(await users.RemoveFromRoleAsync(user, Owner), user.Id);
+
+        static void ThrowIfFailed(IdentityResult result, int userId)
+        {
+            if (!result.Succeeded)
+                throw new InvalidOperationException(
+                    $"Could not update the Owner role for user {userId}: {string.Join(", ", result.Errors.Select(error => error.Code))}");
         }
     }
 }

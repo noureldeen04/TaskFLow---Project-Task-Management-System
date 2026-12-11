@@ -77,11 +77,9 @@ public sealed class ProjectAuthorizationTests
     {
         await using var fixture = await CollaborationFixture.CreateAsync();
         await fixture.AssignRoleAsync(2, SystemRoles.User);
+        await fixture.TransferOwnershipAsync(20, 2);
         await using var scope = fixture.App.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
-        var ownedWorkspace = (await db.WorkSpaces.FindAsync(20))!;
-        ownedWorkspace.OwnerId = 2;
-        await db.SaveChangesAsync();
 
         Assert.Equal(HttpStatusCode.OK, (await fixture.SendAsync("/Project/Details/10")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await fixture.SendAsync("/Project/Details/20")).StatusCode);

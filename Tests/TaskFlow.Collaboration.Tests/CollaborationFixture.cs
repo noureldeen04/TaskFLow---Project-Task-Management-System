@@ -86,7 +86,7 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
             var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
             db.Users.AddRange(new User { Id = 1, FullName = "Workspace Owner", Email = "owner@example.invalid" },
                 new User { Id = 2, FullName = "Task Member", Email = "member@example.invalid", WorkspaceId = 10 },
-                new User { Id = 3, FullName = "Workspace Admin", Email = "admin@example.invalid", WorkspaceId = 10, WorkspaceRole = WorkspaceRole.Admin },
+                new User { Id = 3, FullName = "Workspace Admin", Email = "admin@example.invalid", WorkspaceId = 10 },
                 new User { Id = 4, FullName = "Outside Member", Email = "outside@example.invalid", WorkspaceId = 20 },
                 new User { Id = 5, FullName = "Second Member", Email = "second@example.invalid", WorkspaceId = 10 });
             db.WorkSpaces.AddRange(new WorkSpace { Id = 10, Name = "First workspace", OwnerId = 1 },
@@ -127,6 +127,24 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
         var user = await manager.FindByIdAsync(userId.ToString());
         Assert.NotNull(user);
         Assert.True((await SystemRoles.SetRoleAsync(manager, user, role)).Succeeded);
+    }
+
+    // Changes a workspace's owner the way the app does: OwnerId and the Owner Identity role move together.
+    public async Task TransferOwnershipAsync(int workspaceId, int newOwnerId)
+    {
+        await using var scope = App.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
+        var manager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+        var workspace = await db.WorkSpaces.FindAsync(workspaceId);
+        Assert.NotNull(workspace);
+        var previousOwner = await manager.FindByIdAsync(workspace.OwnerId.ToString());
+        workspace.OwnerId = newOwnerId;
+        await db.SaveChangesAsync();
+        var newOwner = await manager.FindByIdAsync(newOwnerId.ToString());
+        Assert.NotNull(newOwner);
+        Assert.True((await SystemRoles.EnsureOwnerRoleAsync(manager, newOwner)).Succeeded);
+        if (previousOwner is not null)
+            Assert.True((await SystemRoles.RemoveOwnerRoleIfNoWorkspacesAsync(manager, db, previousOwner)).Succeeded);
     }
 
     public Task<HttpResponseMessage> SendAsync(string path, int? userId = 2, HttpContent? body = null) =>
@@ -213,11 +231,16 @@ internal sealed class CollaborationFixture(WebApplication app, HttpClient client
     private sealed class FixtureAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
         {
-            if (!Request.Headers.TryGetValue("X-Fixture-User", out var id)) return Task.FromResult(AuthenticateResult.NoResult());
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString())], Scheme.Name);
-            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name)));
+            if (!Request.Headers.TryGetValue("X-Fixture-User", out var id)) return AuthenticateResult.NoResult();
+            var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, id.ToString()) };
+            // Like the Identity cookie, carry the user's current roles so [Authorize(Roles = ...)] works.
+            var users = Context.RequestServices.GetRequiredService<UserManager<User>>();
+            if (await users.FindByIdAsync(id.ToString()) is { } user)
+                claims.AddRange((await users.GetRolesAsync(user)).Select(role => new Claim(ClaimTypes.Role, role)));
+            var identity = new ClaimsIdentity(claims, Scheme.Name);
+            return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));
         }
     }
 }

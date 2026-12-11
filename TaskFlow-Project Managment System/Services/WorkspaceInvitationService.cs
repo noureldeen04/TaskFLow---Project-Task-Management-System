@@ -232,7 +232,6 @@ public sealed class WorkspaceInvitationService(
                     return (InvitationAcceptanceResult.Retry, 0);
                 }
                 user.WorkspaceId = workspaceId;
-                user.WorkspaceRole = WorkspaceRole.Member;
             }
             invitation.Status = Accepted;
             if (!alreadyHasAccess)

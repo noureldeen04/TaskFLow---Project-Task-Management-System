@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,10 +23,9 @@ public sealed class WorkspaceManagementTests
     {
         await using var fixture = await CollaborationFixture.CreateAsync();
         await fixture.AssignRoleAsync(2, role);
+        await fixture.TransferOwnershipAsync(20, 2);
         await using var scope = fixture.App.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
-        (await db.WorkSpaces.FindAsync(20))!.OwnerId = 2;
-        await db.SaveChangesAsync();
         using var page = await fixture.SendAsync(Details);
         var html = await page.Content.ReadAsStringAsync();
         Assert.Contains("<details class=\"tf-workspace-switcher\"", html);
@@ -108,10 +108,9 @@ public sealed class WorkspaceManagementTests
         var interceptor = new FailWorkspaceSelection();
         await using var fixture = await CollaborationFixture.CreateAsync(interceptor);
         interceptor.ContextAccessor = fixture.App.Services.GetRequiredService<IHttpContextAccessor>();
+        await fixture.TransferOwnershipAsync(20, 2);
         await using var scope = fixture.App.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
-        (await db.WorkSpaces.FindAsync(20))!.OwnerId = 2;
-        await db.SaveChangesAsync();
         using var result = await fixture.PostAsync("/WorkSpace/Create", new() { ["Name"] = "Saved before selection" }, formPage: Details);
         Assert.Equal("/WorkSpace", result.Headers.Location?.OriginalString);
         Assert.True(await db.WorkSpaces.AnyAsync(workspace => workspace.Name == "Saved before selection" && workspace.OwnerId == 2));
@@ -144,6 +143,23 @@ public sealed class WorkspaceManagementTests
         Assert.Equal(expected, result.StatusCode);
         await using var scope = fixture.App.Services.CreateAsyncScope();
         Assert.True(await scope.ServiceProvider.GetRequiredService<WorkFlowContext>().WorkSpaces.AnyAsync(workspace => workspace.Id == 10));
+    }
+
+    [Fact]
+    public async Task OwnerRoleFollowsWorkspaceOwnership()
+    {
+        await using var fixture = await CollaborationFixture.CreateAsync();
+        Assert.Equal(HttpStatusCode.OK, (await fixture.SendAsync("/WorkSpace/Create", userId: 4)).StatusCode);
+
+        // User 4's only workspace moves to user 1, so user 4 is no longer an owner.
+        await fixture.TransferOwnershipAsync(20, 1);
+        await using var scope = fixture.App.Services.CreateAsyncScope();
+        var manager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
+        Assert.DoesNotContain(SystemRoles.Owner, await manager.GetRolesAsync((await manager.FindByIdAsync("4"))!));
+        Assert.Contains(SystemRoles.Owner, await manager.GetRolesAsync((await manager.FindByIdAsync("1"))!));
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await fixture.SendAsync("/WorkSpace/Create", userId: 4)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await fixture.SendAsync("/WorkSpace/Create", userId: 1)).StatusCode);
     }
 
     [Fact]
@@ -201,10 +217,9 @@ public sealed class WorkspaceManagementTests
         await using var fixture = await CollaborationFixture.CreateAsync();
         await fixture.AssignRoleAsync(2, SystemRoles.User);
         await fixture.AssignRoleAsync(3, SystemRoles.Admin);
+        await fixture.TransferOwnershipAsync(20, 2);
         await using var scope = fixture.App.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
-        (await db.WorkSpaces.FindAsync(20))!.OwnerId = 2;
-        await db.SaveChangesAsync();
 
         using var page = await fixture.SendAsync(Details);
         var html = await page.Content.ReadAsStringAsync();

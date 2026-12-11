@@ -62,7 +62,6 @@ public sealed class WorkspaceMembershipTests
         db.ChangeTracker.Clear();
         var member = await db.Users.SingleAsync(user => user.Id == memberId);
         Assert.Null(member.WorkspaceId);
-        Assert.Equal(WorkspaceRole.Member, member.WorkspaceRole);
         Assert.Equal(new[] { SystemRoles.User }, await scope.ServiceProvider.GetRequiredService<UserManager<User>>().GetRolesAsync(member));
         Assert.Equal(20, (await db.TeamMembers.SingleAsync(link => link.UserId == memberId)).TeamId);
         Assert.Equal(3, (await db.TaskAssignees.SingleAsync(link => link.UserId == memberId)).TaskId);
@@ -74,7 +73,7 @@ public sealed class WorkspaceMembershipTests
     [Theory]
     [InlineData(3, 1, HttpStatusCode.Forbidden)]
     [InlineData(3, 3, HttpStatusCode.Forbidden)]
-    [InlineData(3, 5, HttpStatusCode.Forbidden)] // The legacy workspace role grants no management access.
+    [InlineData(3, 5, HttpStatusCode.Forbidden)] // Without the Identity Admin role, user 3 has no management access.
     [InlineData(2, 5, HttpStatusCode.Forbidden)]
     [InlineData(1, 4, HttpStatusCode.NotFound)]
     [InlineData(4, 2, HttpStatusCode.NotFound)]
@@ -83,9 +82,6 @@ public sealed class WorkspaceMembershipTests
         await using var fixture = await CollaborationFixture.CreateAsync();
         await using var scope = fixture.App.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
-        var secondMember = await db.Users.FindAsync(5);
-        secondMember!.WorkspaceRole = WorkspaceRole.Admin;
-        await db.SaveChangesAsync();
 
         using var response = await fixture.PostAsync("/WorkSpace/RemoveMember", Fields(memberId), userId: actorId,
             formPage: actorId == 4 ? "/WorkSpace/Details/20" : "/WorkSpace/Details/10");
@@ -120,7 +116,8 @@ public sealed class WorkspaceMembershipTests
         Assert.Equal(expected, response.StatusCode);
         await using var scope = fixture.App.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkFlowContext>();
-        Assert.Equal(new[] { 3 }, await db.UserRoles.Select(link => link.UserId).ToArrayAsync());
+        // No promotion happened: only user 3 holds Admin/User (seeded owners 1 and 4 hold just Owner).
+        Assert.Equal(new[] { 3 }, await SystemRoles.ReadRoles(db).Select(role => role.UserId).ToArrayAsync());
     }
 
     [Fact]

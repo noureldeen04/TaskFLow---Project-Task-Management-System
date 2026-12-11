@@ -40,10 +40,6 @@ public sealed class WorkspaceAccessService(
     public async Task<bool> IsCurrentUserAdminAsync() =>
         await GetCurrentUserAsync() is { } user && await IsAdminAsync(user);
 
-    public async Task<bool> IsCurrentUserWorkspaceOwnerAsync() =>
-        await GetCurrentUserIdAsync() is int userId &&
-        await db.WorkSpaces.AnyAsync(workspace => workspace.OwnerId == userId);
-
     public async Task<string?> GetMembershipWorkspaceNameAsync() =>
         (await GetCurrentUserAsync())?.WorkspaceId is int workspaceId
             ? await db.WorkSpaces.Where(workspace => workspace.Id == workspaceId)

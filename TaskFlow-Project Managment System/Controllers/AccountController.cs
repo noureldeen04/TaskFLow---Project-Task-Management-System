@@ -114,8 +114,7 @@ public sealed class AccountController(
             UserName = model.Email,
             Email = model.Email,
             FullName = model.FullName,
-            EmailConfirmed = false,
-            WorkspaceRole = WorkspaceRole.Member
+            EmailConfirmed = false
         };
         var createResult = await CreateRegisteredUserAsync(user, model.Password);
         if (!createResult.Succeeded)

@@ -917,11 +917,6 @@ namespace TaskFlow_Project_Managment_System.Migrations
                     b.Property<int?>("WorkspaceId")
                         .HasColumnType("int");
 
-                    b.Property<int>("WorkspaceRole")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int")
-                        .HasDefaultValue(0);
-
                     b.HasKey("Id");
 
                     b.HasIndex("Email")
