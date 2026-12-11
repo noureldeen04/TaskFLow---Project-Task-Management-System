@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
-using TaskFlow_Project_Managment_System.Context;
+using TaskFlow_Project_Managment_System.Data.Context;
 using TaskFlow_Project_Managment_System.Models;
 
 namespace TaskFlow_Project_Managment_System.Services;

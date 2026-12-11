@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 
 namespace TaskFlow.Collaboration.Tests;
 
@@ -8,10 +9,16 @@ public sealed class TaskCollaborationRegressionTests
     public async Task ExistingTaskEditPreservesDiscussionAndOtherTaskViewsLoad()
     {
         await using var fixture = await CollaborationFixture.CreateAsync();
+        // The edit form carries a concurrency token; post it back the way a browser would.
+        using var form = await fixture.SendAsync("/Task/Edit/1");
+        var concurrencyToken = Regex.Match(await form.Content.ReadAsStringAsync(),
+            "name=\"ConcurrencyToken\"[^>]*value=\"([^\"]*)\"").Groups[1].Value;
+        Assert.NotEmpty(concurrencyToken);
         using var edit = await fixture.PostAsync("/Task/Edit/1", new()
         {
             ["id"] = "1", ["projectId"] = "10", ["boardColumnId"] = "10",
-            ["title"] = "Renamed fixture", ["priority"] = "0"
+            ["title"] = "Renamed fixture", ["priority"] = "0",
+            ["ConcurrencyToken"] = WebUtility.HtmlDecode(concurrencyToken)
         }, formPage: "/Task/Edit/1");
         Assert.Equal(HttpStatusCode.Redirect, edit.StatusCode);
         using var details = await fixture.SendAsync("/Task/Details/1");

@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using TaskFlow_Project_Managment_System.Context;
+using TaskFlow_Project_Managment_System.Data.Context;
 using TaskFlow_Project_Managment_System.Models;
 
 namespace TaskFlow_Project_Managment_System.Services;

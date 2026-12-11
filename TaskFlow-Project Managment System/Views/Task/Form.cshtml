@@ -22,6 +22,7 @@
         @if (editing)
         {
             <input asp-for="Id" type="hidden" />
+            <input asp-for="ConcurrencyToken" type="hidden" />
         }
 
         <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
