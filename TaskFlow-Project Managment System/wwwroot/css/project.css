@@ -88,20 +88,21 @@
 .project-empty-state { padding: var(--tf-space-8); }
 .project-empty-state h2 { color: var(--tf-text); font-size: 1rem; margin: 0; }
 .project-empty-state p { margin: 0 0 var(--tf-space-2); }
-.project-list-grid { display: grid; gap: var(--tf-space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.project-list-card {
-    align-items: center;
-    color: var(--tf-text);
-    display: flex;
+.project-list-grid {
+    display: grid;
     gap: var(--tf-space-4);
-    min-width: 0;
-    padding: var(--tf-space-5);
-    text-decoration: none;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
 }
-.project-list-card:hover { background: var(--tf-surface-hover); color: var(--tf-text); }
-.project-list-card:focus-visible {
-    outline: 3px solid color-mix(in srgb, var(--tf-primary) 35%, transparent);
-    outline-offset: 2px;
+.project-list-card {
+    align-items: start;
+    color: var(--tf-text);
+    display: grid;
+    column-gap: var(--tf-space-3);
+    row-gap: var(--tf-space-2);
+    grid-template-columns: 36px minmax(0, 1fr);
+    min-width: 0;
+    padding: var(--tf-space-4);
 }
 .project-list-icon {
     align-items: center;
@@ -109,15 +110,31 @@
     border-radius: var(--tf-radius-md);
     color: var(--tf-primary);
     display: inline-flex;
-    flex: 0 0 42px;
-    height: 42px;
+    height: 36px;
+    width: 36px;
     justify-content: center;
 }
 .project-list-icon i { font-size: 1.1rem; }
-.project-list-copy { display: grid; flex: 1; gap: var(--tf-space-1); min-width: 0; }
-.project-list-copy strong, .project-list-copy > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-list-copy strong { font-size: .9rem; }
-.project-list-copy > span { color: var(--tf-text-muted); font-size: .8rem; }
+.project-list-copy {
+    display: grid;
+    gap: var(--tf-space-2);
+    min-width: 0;
+    text-decoration: none;
+}
+.project-list-copy > span {
+    color: var(--tf-text-muted);
+    font-size: .8rem;
+    line-height: 1.5;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.project-list-card > .tf-badge,
+.project-list-card > form {
+    grid-column: 2;
+    justify-self: start;
+    max-width: 100%;
+}
 .project-detail-card { max-width: 720px; }
 .project-detail-list { display: grid; gap: var(--tf-space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
 .project-detail-list > div { display: grid; gap: var(--tf-space-2); }

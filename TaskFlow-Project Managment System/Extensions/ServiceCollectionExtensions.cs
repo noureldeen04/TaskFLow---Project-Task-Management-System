@@ -158,6 +158,7 @@ namespace TaskFlow_Project_Managment_System.Extensions
         {
             services.AddHttpContextAccessor();
             services.AddScoped<WorkspaceAccessService>();
+            services.AddScoped<ProjectSelectionService>();
             services.AddScoped<ActivityLogService>();
             services.AddScoped<NotificationService>();
             services.AddScoped<WorkspaceInvitationService>();
