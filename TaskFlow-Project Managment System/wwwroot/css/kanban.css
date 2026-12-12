@@ -15,3 +15,36 @@
     border-color: var(--tf-border, #444) !important;
     color: var(--tf-text, #fff) !important;
 }
+
+.kanban-task-title {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: .375rem .5rem;
+    border-radius: var(--tf-radius-sm);
+    color: var(--tf-text);
+    font-size: 1.0625rem;
+    font-weight: 600;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color .15s ease;
+}
+
+.kanban-task-title:hover,
+.kanban-task-title:focus-visible {
+    background-color: var(--tf-surface-hover);
+    color: var(--tf-text);
+    text-decoration: underline;
+    text-underline-offset: .15em;
+}
+
+.kanban-task-title:focus-visible {
+    outline: 2px solid var(--tf-primary);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .kanban-task-title { transition: none; }
+}
