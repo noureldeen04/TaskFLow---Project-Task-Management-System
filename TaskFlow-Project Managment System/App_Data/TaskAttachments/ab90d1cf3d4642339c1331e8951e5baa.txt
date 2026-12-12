@@ -1,0 +1,193 @@
+# Task: Implement the Project Creation Feature in TaskFlow
+
+You are a senior ASP.NET Core MVC developer and UI/UX engineer working inside my existing TaskFlow application.
+
+Your task is to implement the **Create Project feature**, including its Razor views and navigation integration.
+
+## 1. First: Inspect the Existing Project
+
+Before writing or modifying anything:
+
+1. Inspect the existing solution structure and identify the web project.
+2. Inspect `_Layout.cshtml`, `_Sidebar.cshtml`, and `_Navbar.cshtml`.
+3. Inspect existing views to understand the application's visual patterns and navigation behavior.
+4. Inspect `wwwroot/css` and `wwwroot/js`, especially:
+   - `design-tokens.css`
+   - `components.css`
+   - `theme.js`
+   - `layout.js`
+5. Inspect existing controllers, models, and routing conventions.
+6. Identify reusable components and existing form patterns.
+
+Do not assume file names, controller names, namespaces, or routes without inspecting the actual project.
+
+## 2. Design System — Mandatory
+
+Use `DESIGN-SYSTEM.md` as the primary design reference.
+
+Requirements:
+
+- Bootstrap 5.3 + existing custom CSS.
+- Inter font throughout the feature.
+- Use the existing design tokens for all colors.
+- Support both light and dark themes.
+- Use existing shared components and CSS classes whenever possible.
+- Maintain the same visual language as the existing application.
+- Responsive desktop, tablet, and mobile layouts.
+- Consistent spacing, typography, borders, and card styling.
+- Accessible forms, labels, keyboard navigation, and visible focus states.
+
+Do not introduce Tailwind, another CSS framework, or a separate design system.
+
+Do not hardcode colors or create independent theme logic.
+
+Do not recreate the sidebar, navbar, footer, or theme switch.
+
+## 3. Project Views
+
+Create a new folder:
+
+`Views/Project/`
+
+Place all feature-specific Razor views inside it.
+
+Implement the following views:
+
+### A. Create Project
+
+Create a professional project creation interface.
+
+Include:
+
+- Project name (required).
+- Project description.
+- Project template selection.
+- Clear visual distinction between the available templates.
+- Create Project button.
+- Cancel/back navigation.
+- Appropriate form validation and validation messages.
+
+### B. Project Templates
+
+Provide three available project templates:
+
+**1. Basic**
+- A simple project structure.
+- Suitable for general task management.
+- Minimal setup without unnecessary workflow complexity.
+
+**2. Agile**
+- Designed for iterative and flexible work.
+- Supports a Kanban-style workflow.
+- Suitable for teams managing tasks through workflow stages.
+
+**3. Scrum**
+- Designed for sprint-based project management.
+- Includes a sprint-oriented structure.
+- Suitable for teams following Scrum practices.
+
+Each template should have:
+- A clear title.
+- A short description.
+- An appropriate icon.
+- A selected/unselected visual state.
+- A clear selection interaction.
+
+Allow the user to select a template before creating the project.
+
+Use sensible initial defaults, but do not invent unsupported backend functionality.
+
+## 4. Navigation Integration
+
+### Sidebar
+
+Add an **Add Project** navigation item.
+
+Important:
+- It must be the SECOND navigation item in the sidebar.
+- Preserve the existing sidebar structure and styling.
+- Use an appropriate existing icon library.
+- Make the item route-aware.
+- Highlight it when the relevant project creation page is active.
+
+### Navbar
+
+Add a **Project** navigation item immediately after the workspace name.
+
+Requirements:
+- Preserve the existing navbar structure.
+- Follow the same typography, spacing, and interaction patterns.
+- Ensure the item works responsively.
+- Use MVC Tag Helpers for internal navigation.
+
+## 5. Backend and Database Integration (Mandatory)
+
+This application uses ASP.NET Core MVC with Entity Framework Core and SQL Server.
+
+Project creation must be fully integrated with the existing database architecture.
+
+Requirements:
+
+1. Inspect the existing DbContext, entity models, relationships, and database configuration before making changes.
+2. Inspect existing project-related entities and reuse them if available.
+3. If a Project entity does not exist, create an appropriate Project model following the existing naming and architecture conventions.
+4. Add the necessary DbSet to the existing DbContext.
+5. Implement project creation through the appropriate MVC controller.
+6. Save newly created projects using Entity Framework Core and the existing database connection.
+7. Persist at least:
+   - Project ID.
+   - Project name.
+   - Description.
+   - Selected template (Basic, Agile, or Scrum).
+   - Creation date.
+8. Implement server-side validation in addition to client-side validation.
+9. Handle database errors appropriately and provide meaningful feedback.
+10. After successful creation, redirect to an appropriate project page or project details view.
+
+Important restrictions:
+- Reuse the existing DbContext and database configuration.
+- Do not create a second database or independent DbContext.
+- Do not change existing connection strings.
+- Do not delete or modify existing database records.
+- Do not introduce authentication, authorization, admin roles, or role checks.
+- Do not run destructive migrations or database commands.
+- If a migration is required, create it and report the exact command needed to apply it. Do not apply it automatically without confirmation.
+## 6. Code Organization
+
+- Keep Razor markup in `Views/Project/`.
+- Keep feature-specific styles in a dedicated CSS file.
+- Keep feature-specific JavaScript in a dedicated JS file when necessary.
+- Load feature styles through `@section Styles`.
+- Load feature scripts through `@section Scripts`.
+- Keep global layout behavior in `layout.js`.
+- Keep theme behavior in `theme.js`.
+- Use MVC Tag Helpers for navigation.
+- Avoid inline CSS and unnecessary inline JavaScript.
+- Avoid duplicating existing CSS components.
+
+## 7. Quality Assurance
+
+After implementation:
+
+1. Verify all navigation links and routes.
+2. Verify template selection behavior.
+3. Verify form validation.
+4. Verify light mode.
+5. Verify dark mode.
+6. Verify responsive behavior.
+7. Verify that the feature does not break existing views.
+8. Build the solution and fix any compilation errors caused by your changes.
+
+## 8. Final Report
+
+When finished, provide:
+
+- A list of files created.
+- A list of existing files modified.
+- A brief explanation of the implemented views.
+- Navigation changes.
+- Any backend assumptions or missing functionality.
+- Build/test results.
+- Any remaining issues.
+
+**Final instruction:** Prioritize consistency with the existing TaskFlow application over visual creativity. The result should look like a native part of TaskFlow, not a separately generated template.

@@ -51,7 +51,7 @@
             <div class="col-md-3"><strong>Assignees</strong><div>@string.Join(", ", Model.TaskAssignees.Select(a => a.User.FullName))</div></div>
             <div class="col-md-3"><strong>Created by</strong><div>@Model.CreatedByUser.FullName</div></div>
         </div>
-        <p class="mt-3 mb-0">Labels: @string.Join(", ", Model.TaskLabels.Select(l => l.labels.Name))</p>
+        <p class="mt-3 mb-0">Labels: <partial name="_TaskLabels" model="Model.TaskLabels" /></p>
     </section>
     @if (!Model.IsArchived)
     {

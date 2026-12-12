@@ -15,7 +15,7 @@ public sealed class KanbanAuthorizationTests
     private static readonly string[] ManagementActions =
     [
         "CreateBoard", "CreateColumn", "UpdateBoard", "CreateLabel", "CreateCustomField", "RenameColumn",
-        "ReorderColumn", "DeleteColumn", "ToggleColumn", "ToggleBoard", "DeleteBoard"
+        "ReorderColumn", "DeleteColumn", "ToggleColumn", "ToggleBoard", "DeleteBoard", "DeleteLabel", "DeleteCustomField"
     ];
 
     // Controls that only Admin and the workspace's Owner may see.

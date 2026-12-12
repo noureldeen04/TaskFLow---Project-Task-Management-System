@@ -20,6 +20,8 @@ public class TaskFormViewModel
     public IReadOnlyList<SelectListItem> Projects { get; set; } = [];
     public IReadOnlyList<SelectListItem> Columns { get; set; } = [];
     public IReadOnlyList<SelectListItem> Users { get; set; } = [];
-    public IReadOnlyList<SelectListItem> Labels { get; set; } = [];
+    public IReadOnlyList<TaskLabelChoice> Labels { get; set; } = [];
     public IFormFile? Attachment { get; set; }
 }
+
+public sealed record TaskLabelChoice(int Id, string Name, string? Color);

@@ -23,16 +23,12 @@
 
 <aside class="tf-sidebar" id="tf-sidebar" aria-label="Main navigation">
     <div class="tf-sidebar-brand">
-        <a asp-controller="Home"
-           asp-action="Index"
-           asp-route-workspaceId="@selectedWorkspaceId"
-           class="tf-brand-link"
-           aria-label="TaskFlow home">
+        <div class="tf-brand-link">
             <span class="tf-brand-mark">
                 <i class="bi bi-kanban-fill" aria-hidden="true"></i>
             </span>
             <span class="tf-brand-name">TaskFlow</span>
-        </a>
+        </div>
 
         <button class="tf-icon-button tf-sidebar-mobile-close"
                 id="tf-sidebar-close"

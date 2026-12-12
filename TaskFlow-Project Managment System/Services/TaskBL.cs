@@ -59,7 +59,7 @@ public class TaskBL(
             .OrderBy(u => u.FullName).Select(u => new SelectListItem(u.FullName, u.Id.ToString())).ToListAsync();
         model.Labels = await db.Labels.AsNoTracking().Where(l => l.ProjectId == model.ProjectId &&
                 l.Project.WorkspaceId == workspaceId && !l.Project.IsArchived)
-            .OrderBy(l => l.Name).Select(l => new SelectListItem(l.Name, l.Id.ToString())).ToListAsync();
+            .OrderBy(l => l.Name).Select(l => new TaskLabelChoice(l.Id, l.Name, l.Color)).ToListAsync();
         return true;
     }
 

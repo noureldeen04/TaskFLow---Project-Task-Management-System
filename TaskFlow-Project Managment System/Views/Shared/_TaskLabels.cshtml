@@ -1,0 +1,20 @@
+@model IEnumerable<TaskFlow_Project_Managment_System.Models.Entities.TaskLabel>
+@functions {
+    private static double LinearChannel(int value)
+    {
+        double channel = value / 255d;
+        return channel <= 0.04045 ? channel / 12.92 : Math.Pow((channel + 0.055) / 1.055, 2.4);
+    }
+}
+<span class="d-inline-flex flex-wrap gap-1 mw-100">
+    @foreach (var link in Model)
+    {
+        var color = link.labels.Color;
+        if (color is not { Length: 7 } || color[0] != '#' || !color.Skip(1).All(Uri.IsHexDigit))
+            color = "#64748b";
+        var rgb = Convert.ToInt32(color.Substring(1), 16);
+        var luminance = 0.2126 * LinearChannel(rgb >> 16) + 0.7152 * LinearChannel((rgb >> 8) & 255) + 0.0722 * LinearChannel(rgb & 255);
+        var ink = luminance > 0.1791288 ? "#000" : "#fff";
+        <span class="badge rounded-pill text-wrap text-break" style="background-color:@color;color:@ink">@link.labels.Name</span>
+    }
+</span>

@@ -107,6 +107,24 @@ public class KanbanController(KanbanBL kanbanBL, ProjectBL projects, ProjectSele
 
     [HttpPost, ValidateAntiForgeryToken]
     [Authorize(Roles = SystemRoles.AdminOrOwner)]
+    public async Task<IActionResult> DeleteLabel(int projectId, int id, int? boardId, bool confirmed)
+    {
+        if (!confirmed) return BadRequest();
+        if (!await kanbanBL.DeleteLabelAsync(projectId, id)) return NotFound();
+        return RedirectToAction(nameof(Index), new { projectId, boardId });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
+    public async Task<IActionResult> DeleteCustomField(int projectId, int id, int? boardId, bool confirmed)
+    {
+        if (!confirmed) return BadRequest();
+        if (!await kanbanBL.DeleteCustomFieldAsync(projectId, id)) return NotFound();
+        return RedirectToAction(nameof(Index), new { projectId, boardId });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    [Authorize(Roles = SystemRoles.AdminOrOwner)]
     public async Task<IActionResult> CreateCustomField(int projectId, string name, int type, bool required = false)
     {
         if (!await kanbanBL.CreateCustomFieldAsync(projectId, name, type, required)) return BadRequest();

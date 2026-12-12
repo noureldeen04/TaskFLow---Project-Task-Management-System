@@ -78,14 +78,14 @@
                 </select>
             </div>
 
-            <div class="col-md-4">
+            <div class="col-md-6">
                 <label asp-for="DueDate" class="form-label">Due date</label>
                 <input asp-for="DueDate"
                        type="datetime-local"
                        class="form-control tf-form-control" />
             </div>
 
-            <div class="col-md-4">
+            <div class="col-md-6">
                 <label asp-for="EstimatedTime" class="form-label">Estimate (hours)</label>
                 <input asp-for="EstimatedTime"
                        type="number"
@@ -96,22 +96,27 @@
 
             @if (editing)
             {
-                <div class="col-md-4">
+                <div class="col-md-6">
                     <label class="form-label" for="AssigneeIds">Assignees</label>
                     <select asp-for="AssigneeIds"
                             asp-items="Model.Users"
+                            data-task-picker="members"
                             class="form-select tf-form-control"
                             multiple></select>
-                    <small class="tf-muted">You can assign this task after it is created.</small>
                 </div>
             }
 
             <div class="col-md-6">
                 <label class="form-label" for="LabelIds">Labels</label>
                 <select asp-for="LabelIds"
-                        asp-items="Model.Labels"
+                        data-task-picker="labels"
                         class="form-select tf-form-control"
-                        multiple></select>
+                        multiple>
+                    @foreach (var label in Model.Labels)
+                    {
+                        <option value="@label.Id" data-color="@label.Color">@label.Name</option>
+                    }
+                </select>
             </div>
 
             <!-- Attachment Upload -->
@@ -147,3 +152,23 @@
 
     </form>
 </div>
+
+<template id="task-picker-template">
+    <div class="task-picker">
+        <div class="task-picker-field">
+            <div class="task-picker-selected"></div>
+            <button type="button" class="task-picker-open" aria-expanded="false"><span></span><i class="bi bi-chevron-down" aria-hidden="true"></i></button>
+        </div>
+        <div class="task-picker-panel" hidden>
+            <input type="search" class="form-control tf-form-control" autocomplete="off" />
+            <div class="task-picker-options"></div>
+            <small class="tf-muted" role="status"></small>
+        </div>
+    </div>
+</template>
+@section Styles {
+    <link rel="stylesheet" href="~/css/task-picker.css" asp-append-version="true" />
+}
+@section Scripts {
+    <script src="~/js/task-picker.js" asp-append-version="true" defer></script>
+}

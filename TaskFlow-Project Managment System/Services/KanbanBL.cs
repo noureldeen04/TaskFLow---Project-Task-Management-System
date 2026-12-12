@@ -53,7 +53,8 @@ public sealed class KanbanBL(
         Models.Project? project = null;
         if (projectId is int selectedProjectId)
         {
-            project = await projectsQuery.Include(p => p.Boards).SingleOrDefaultAsync(p => p.Id == selectedProjectId);
+            project = await projectsQuery.Include(p => p.Boards).Include(p => p.Labels)
+                .Include(p => p.CustomFields).AsSplitQuery().SingleOrDefaultAsync(p => p.Id == selectedProjectId);
             if (project is null) return null;
         }
 
@@ -224,6 +225,34 @@ public sealed class KanbanBL(
 
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
+        return true;
+    }
+
+    public async Task<bool> DeleteLabelAsync(int projectId, int id)
+    {
+        var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
+        var definition = await db.Labels.Include(item => item.TaskLabels)
+            .SingleOrDefaultAsync(item => item.Id == id && item.ProjectId == projectId &&
+                item.Project.WorkspaceId == workspaceId && !item.Project.IsArchived);
+        if (definition is null) return false;
+
+        db.TaskLabels.RemoveRange(definition.TaskLabels);
+        db.Labels.Remove(definition);
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<bool> DeleteCustomFieldAsync(int projectId, int id)
+    {
+        var workspaceId = await workspaceAccess.GetSelectedWorkspaceIdAsync();
+        var definition = await db.CustomFields.Include(item => item.TaskCustomFieldValues)
+            .SingleOrDefaultAsync(item => item.Id == id && item.ProjectId == projectId &&
+                item.Project.WorkspaceId == workspaceId && !item.Project.IsArchived);
+        if (definition is null) return false;
+
+        db.TaskCustomFieldValues.RemoveRange(definition.TaskCustomFieldValues);
+        db.CustomFields.Remove(definition);
+        await db.SaveChangesAsync();
         return true;
     }
 
