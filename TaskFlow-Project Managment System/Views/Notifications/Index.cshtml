@@ -58,10 +58,7 @@
                             @notification.Message
                         </p>
 
-                        <small class="tf-muted">
-                            @notification.CreatedAt.ToLocalTime()
-                            .ToString("dd MMM yyyy, h:mm tt")
-                        </small>
+                        <small class="tf-muted">@(notification.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, h:mm tt"))</small>
 
                     </a>
 
