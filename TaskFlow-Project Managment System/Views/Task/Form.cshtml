@@ -1,149 +1,323 @@
-
-@model TaskFormViewModel
-
+@model TaskFlow_Project_Managment_System.Models.ViewModels.TaskFormViewModel
 @{
-    var editing = Model.Id.HasValue;
-    ViewData["Title"] = editing ? "Edit task" : "Create task";
+    var editing = Model.Id.HasValue && Model.Id.Value > 0;
 }
 
 <div class="container py-4">
-    <h1 class="tf-page-heading">
-        @(editing ? "Edit task" : "Create task")
-    </h1>
-
+    <h1 class="tf-page-heading">@(editing ? "Edit task" : "Create task")</h1>
     <p class="tf-page-subtitle">Manage the task details and workflow.</p>
 
-    <form asp-action="@(editing ? "Edit" : "Create")"
-          asp-route-id="@Model.Id"
-          method="post"
-          enctype="multipart/form-data"
-          class="tf-card p-4">
-
+    <form asp-action="@(editing ? "Edit" : "Create")" asp-route-id="@Model.Id" method="post" class="tf-card p-4">
         @if (editing)
         {
             <input asp-for="Id" type="hidden" />
             <input asp-for="ConcurrencyToken" type="hidden" />
         }
 
-        <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
-
         <div class="row g-3">
-
             <div class="col-md-6">
                 <label asp-for="Title" class="form-label">Task title</label>
                 <input asp-for="Title" class="form-control tf-form-control" />
                 <span asp-validation-for="Title" class="text-danger"></span>
             </div>
 
-            <div class="col-md-6">
-                <label asp-for="ProjectId" class="form-label">Project</label>
-                <select asp-for="ProjectId"
-                        asp-items="Model.Projects"
-                        class="form-select tf-form-control"
-                        disabled="@(editing)"
-                        onchange="window.location='@Url.Action("Create", "Task")?projectId='+this.value">
-                    <option value="0">Choose project</option>
-                </select>
-
-                @if (editing)
-                {
-                    <input type="hidden" asp-for="ProjectId" />
-                }
-            </div>
+            @if (!editing)
+            {
+                <div class="col-md-6">
+                    <label asp-for="ProjectId" class="form-label">Project</label>
+                    <select asp-for="ProjectId" asp-items="Model.Projects" class="form-select tf-form-control"
+                            onchange="window.location='@Url.Action("Create", "Task")?projectId='+this.value">
+                        <option value="0">Choose project</option>
+                    </select>
+                </div>
+            }
+            else
+            {
+                <input type="hidden" asp-for="ProjectId" />
+            }
 
             <div class="col-12">
                 <label asp-for="Description" class="form-label">Description</label>
-                <textarea asp-for="Description"
-                          class="form-control tf-form-control"
-                          rows="4"></textarea>
-            </div>
-
-            <div class="col-md-6">
-                <label asp-for="BoardColumnId" class="form-label">Board column</label>
-                <select asp-for="BoardColumnId"
-                        asp-items="Model.Columns"
-                        class="form-select tf-form-control">
-                    <option value="0">Choose column</option>
-                </select>
-                <span asp-validation-for="BoardColumnId" class="text-danger"></span>
-            </div>
-
-            <div class="col-md-6">
-                <label asp-for="Priority" class="form-label">Priority</label>
-                <select asp-for="Priority" class="form-select tf-form-control">
-                    <option value="0">Low</option>
-                    <option value="1">Medium</option>
-                    <option value="2">High</option>
-                    <option value="3">Critical</option>
-                </select>
+                <textarea asp-for="Description" class="form-control tf-form-control" rows="4"></textarea>
             </div>
 
             <div class="col-md-4">
-                <label asp-for="DueDate" class="form-label">Due date</label>
-                <input asp-for="DueDate"
-                       type="datetime-local"
-                       class="form-control tf-form-control" />
-            </div>
-
-            <div class="col-md-4">
-                <label asp-for="EstimatedTime" class="form-label">Estimate (hours)</label>
-                <input asp-for="EstimatedTime"
-                       type="number"
-                       min="0"
-                       step="0.25"
-                       class="form-control tf-form-control" />
-            </div>
-
-            @if (editing)
-            {
-                <div class="col-md-4">
-                    <label class="form-label" for="AssigneeIds">Assignees</label>
-                    <select asp-for="AssigneeIds"
-                            asp-items="Model.Users"
-                            class="form-select tf-form-control"
-                            multiple></select>
-                    <small class="tf-muted">You can assign this task after it is created.</small>
+                <div class="field-card">
+                    <div class="field-header">
+                        <span class="field-icon"><i class="bi bi-kanban"></i></span>
+                        <label class="form-label mb-0">Board column</label>
+                    </div>
+                    <select asp-for="BoardColumnId" asp-items="Model.Columns" class="form-select tf-form-control">
+                        <option value="0">Choose column</option>
+                    </select>
+                    <span asp-validation-for="BoardColumnId" class="text-danger"></span>
                 </div>
-            }
-
-            <div class="col-md-6">
-                <label class="form-label" for="LabelIds">Labels</label>
-                <select asp-for="LabelIds"
-                        asp-items="Model.Labels"
-                        class="form-select tf-form-control"
-                        multiple></select>
             </div>
 
-            <!-- Attachment Upload -->
-            <div class="col-12">
-                <label asp-for="Attachment" class="form-label">
-                    Attachment (optional)
-                </label>
-
-                <input asp-for="Attachment"
-                       type="file"
-                       class="form-control tf-form-control"
-                       accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.txt,.csv" />
-
-                <small class="tf-muted">
-                    Maximum file size: 10 MB.
-                    Supported: PDF, images, Word, Excel, TXT and CSV.
-                </small>
+            <div class="col-md-4">
+                <div class="field-card">
+                    <div class="field-header">
+                        <span class="field-icon"><i class="bi bi-flag"></i></span>
+                        <label class="form-label mb-0">Priority</label>
+                    </div>
+                    <select asp-for="Priority" class="form-select tf-form-control">
+                        <option value="0">Low</option>
+                        <option value="1">Medium</option>
+                        <option value="2">High</option>
+                        <option value="3">Critical</option>
+                    </select>
+                </div>
             </div>
 
+            <div class="col-md-4">
+                <div class="field-card">
+                    <div class="field-header">
+                        <span class="field-icon"><i class="bi bi-calendar3"></i></span>
+                        <label class="form-label mb-0">Due date</label>
+                    </div>
+                    <input asp-for="DueDate" type="datetime-local" class="form-control tf-form-control" />
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="field-card">
+                    <div class="field-header">
+                        <span class="field-icon"><i class="bi bi-clock"></i></span>
+                        <label class="form-label mb-0">Estimate (hours)</label>
+                    </div>
+                    <input asp-for="EstimatedTime" type="number" min="0" step="0.25" class="form-control tf-form-control" />
+                </div>
+            </div>
+
+            <!-- Assignee (single person) -->
+            <div class="col-md-4">
+                <div class="field-card">
+                    <div class="field-header">
+                        <span class="field-icon"><i class="bi bi-people"></i></span>
+                        <label class="form-label mb-0">Assignee</label>
+                    </div>
+                    @if (editing)
+                    {
+                        var userList = Model.Users.ToList();
+                        var userCount = userList.Count;
+
+                        if (userCount <= 2)
+                        {
+                            <!-- أقل من أو يساوي اتنين: يظهر عادي -->
+                            <div class="d-flex gap-2">
+                                @foreach (var u in userList)
+                                {
+                                    var userId = int.Parse(u.Value);
+                                    var isChecked = Model.AssigneeIds != null && Model.AssigneeIds.Contains(userId);
+                                    var initials = (u.Text?.Length ?? 0) >= 2 ? u.Text.Substring(0, 2).ToUpper() : "U";
+                                    <label class="assignee-inline d-flex align-items-center gap-2 cursor-pointer">
+                                        <input type="radio" name="AssigneeIds" value="@u.Value" @(isChecked ? "checked" : "") />
+                                        <span class="avatar-circle">@initials</span>
+                                        <span>@u.Text</span>
+                                    </label>
+                                }
+                                @if (userCount == 0)
+                                {
+                                    <span class="tf-muted">No users available.</span>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <!-- زيادة عن اتنين: يظهر زي اللستة/الدروب داون مع سكول -->
+                            <div class="assignee-dropdown-list border rounded p-2">
+                                @foreach (var u in userList)
+                                {
+                                    var userId = int.Parse(u.Value);
+                                    var isChecked = Model.AssigneeIds != null && Model.AssigneeIds.Contains(userId);
+                                    var initials = (u.Text?.Length ?? 0) >= 2 ? u.Text.Substring(0, 2).ToUpper() : "U";
+                                    <label class="assignee-item d-flex align-items-center gap-2 mb-1 cursor-pointer">
+                                        <input type="radio" name="AssigneeIds" value="@u.Value" @(isChecked ? "checked" : "") />
+                                        <span class="avatar-circle">@initials</span>
+                                        <span>@u.Text</span>
+                                    </label>
+                                }
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        <div class="form-control tf-form-control" style="min-height: 42px; display:flex; align-items:center;">
+                            <small class="tf-muted">You can assign this task after it is created.</small>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <!-- Labels (multi-select checkboxes) -->
+            <div class="col-md-4">
+                <div class="field-card">
+                    <div class="field-header">
+                        <span class="field-icon"><i class="bi bi-tag"></i></span>
+                        <label class="form-label mb-0">Labels</label>
+                    </div>
+                    <div class="pick-list border rounded p-2">
+                        @foreach (var l in Model.Labels)
+                        {
+                            var labelId = int.Parse(l.Value);
+                            var isChecked = Model.LabelIds != null && Model.LabelIds.Contains(labelId);
+                            <label class="pick-item d-flex align-items-center gap-2 mb-1">
+                                <input type="checkbox" name="LabelIds" value="@l.Value" @(isChecked ? "checked" : "") />
+                                <span>@l.Text</span>
+                            </label>
+                        }
+                        @if (Model.Labels.Count == 0)
+                        {
+                            <div class="tf-muted py-2">No labels for this project.</div>
+                        }
+                    </div>
+                </div>
+            </div>
         </div>
 
         <div class="mt-4 d-flex gap-2">
-            <button type="submit" class="btn tf-btn-primary">
-                @(editing ? "Save changes" : "Create task")
-            </button>
-
-            <a asp-controller="Tasks"
-               asp-action="Index"
-               class="btn tf-btn-outline">
-                Cancel
-            </a>
+            <button class="btn tf-btn-primary">@(editing ? "Save changes" : "Create task")</button>
+            <a asp-controller="Tasks" asp-action="Index" class="btn tf-btn-outline">Cancel</a>
         </div>
-
     </form>
 </div>
+
+<style>
+    .field-card {
+        background: #f8f9fc;
+        border: 1px solid #eef0f6;
+        border-radius: 12px;
+        padding: 1rem;
+    }
+
+    .field-header {
+        display: flex;
+        align-items: center;
+        margin-bottom: 0.75rem;
+    }
+
+    .field-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        background: #eef2ff;
+        color: var(--tf-primary);
+        border-radius: 10px;
+        font-size: 1rem;
+        margin-right: 10px;
+        flex-shrink: 0;
+    }
+
+    [data-theme="dark"] .field-icon {
+        background: rgba(255,255,255,0.08);
+        color: #fff;
+    }
+
+    .avatar-circle {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: var(--tf-primary);
+        color: #fff;
+        font-size: 0.7rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        flex-shrink: 0;
+    }
+
+    .assignee-inline {
+        padding: 6px 10px;
+        border-radius: 8px;
+        cursor: pointer;
+        border: 1px solid transparent;
+    }
+
+        .assignee-inline:hover {
+            background: #f1f3fb;
+            border-color: #ddd;
+        }
+
+        .assignee-inline input {
+            width: 16px;
+            height: 16px;
+            margin: 0;
+            flex-shrink: 0;
+        }
+
+    .assignee-dropdown-list {
+        max-height: 200px;
+        overflow-y: auto;
+        background: #fff;
+        border: 1px solid #eef0f6;
+    }
+
+    .assignee-item {
+        padding: 6px 8px;
+        border-radius: 8px;
+        cursor: pointer;
+        margin: 0;
+        border: 1px solid transparent;
+    }
+
+        .assignee-item:hover {
+            background: #f1f3fb;
+            border-color: #ddd;
+        }
+
+        .assignee-item input {
+            width: 16px;
+            height: 16px;
+            margin: 0;
+            flex-shrink: 0;
+        }
+
+    .pick-list {
+        max-height: 180px;
+        overflow-y: auto;
+        background: #fff;
+        border: 1px solid #eef0f6;
+    }
+
+    .pick-item {
+        padding: 6px 8px;
+        border-radius: 8px;
+        cursor: pointer;
+        margin: 0;
+        border: 1px solid transparent;
+    }
+
+        .pick-item:hover {
+            background: #f1f3fb;
+            border-color: #ddd;
+        }
+
+        .pick-item input {
+            width: 16px;
+            height: 16px;
+            margin: 0;
+            flex-shrink: 0;
+        }
+
+    [data-theme="dark"] .field-card {
+        background: #1a1a1a;
+        border-color: #333;
+        color: #fff;
+    }
+
+    [data-theme="dark"] .assignee-dropdown-list, [data-theme="dark"] .pick-list {
+        background: #111;
+        border-color: #333 !important;
+    }
+
+    [data-theme="dark"] .assignee-item:hover, [data-theme="dark"] .pick-item:hover {
+        background: #222;
+    }
+
+    [data-theme="dark"] .assignee-inline:hover {
+        background: #222;
+    }
+</style>
