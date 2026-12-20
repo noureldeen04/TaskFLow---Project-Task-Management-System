@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TaskFlow_Project_Managment_System.Data.Context;
 using TaskFlow_Project_Managment_System.Models;
@@ -62,7 +63,10 @@ public sealed class InvitationTests
         var pendingId = await db.Set<WorkspaceInvitation>().Select(invitation => invitation.Id).SingleAsync();
         Assert.Empty(sender.Messages);
 
-        fixture.App.Configuration["Application:PublicBaseUrl"] = "https://localhost";
+        var settingsPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
+            "../../../../../TaskFlow-Project Managment System/appsettings.Production.json"));
+        var production = new ConfigurationBuilder().AddJsonFile(settingsPath).Build();
+        fixture.App.Configuration["Application:PublicBaseUrl"] = production["Application:PublicBaseUrl"];
         await PostForm(fixture, "/WorkSpace/InviteMember", form, fields);
         fields["email"] = InvitedEmail.ToUpperInvariant();
         await PostForm(fixture, "/WorkSpace/InviteMember", form, fields);
@@ -74,7 +78,7 @@ public sealed class InvitationTests
         Assert.All(sender.Messages, message =>
         {
             Assert.Equal(InvitedEmail, message.Recipient);
-            Assert.Contains("https://localhost/WorkSpace/OpenInvitation?token=", message.Html);
+            Assert.Contains("https://blinky.runasp.net/WorkSpace/OpenInvitation?token=", message.Html);
         });
         var details = await Follow(fixture, await Send(fixture, "/WorkSpace/Details/10"));
         Assert.Contains("<details class=\"workspace-pending-invitations\" open>", details);

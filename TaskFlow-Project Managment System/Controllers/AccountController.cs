@@ -36,10 +36,6 @@ public sealed class AccountController(
         "That code is not valid or has expired. Request a new code if needed.";
     private const string PendingRecoveryCookieName = "TaskFlow.RecoveryEmail";
     private const string RecoveryAuthorizationCookieName = "TaskFlow.RecoveryAuthorization";
-    private const string GenericRecoveryRequestMessage =
-        "If an account exists for that address, TaskFlow may send a 6-digit recovery code. If it does not arrive, wait a minute and try again.";
-    private const string GenericRecoveryResendMessage =
-        "If this address is eligible for password recovery, TaskFlow may send a new 6-digit code. If it does not arrive, wait a minute and try again.";
     private const string RecoveryStartAgainMessage = "Request a new password recovery code to continue.";
     private const string RecoveryCookiePath = "/Account";
     private readonly IDataProtector _verifyTicketProtector = protectionProvider.CreateProtector("TaskFlow.EmailOtpTicket.v1");
@@ -136,7 +132,7 @@ public sealed class AccountController(
 
         await RequestRegistrationCodeSafeAsync(user);
 
-        TempData["StatusMessage"] = "Account created. Enter the 6-digit code from your email to verify your address.";
+        TempData["StatusMessage"] = "Account created. Enter the code from your email to verify your address.";
         return RedirectToAction(nameof(VerifyEmail), new { ticket = CreateVerifyTicket(model.Email, model.Invited) });
     }
 
@@ -245,7 +241,7 @@ public sealed class AccountController(
         if (user is not null && !user.EmailConfirmed)
             await RequestRegistrationCodeSafeAsync(user);
 
-        TempData["StatusMessage"] = "If an unconfirmed account matches that address, TaskFlow may send a new 6-digit code. If it does not arrive, wait a minute and try again.";
+        TempData["StatusMessage"] = "If an unconfirmed account matches that address, TaskFlow may send a new code. If it does not arrive, wait briefly and try again.";
         return RedirectToAction(nameof(VerifyEmail), new { ticket });
     }
 
@@ -268,7 +264,7 @@ public sealed class AccountController(
         if (user is not null && !user.EmailConfirmed)
             await RequestRegistrationCodeSafeAsync(user);
 
-        TempData["StatusMessage"] = "If this address still needs verification, TaskFlow may send a new 6-digit code. If it does not arrive, wait a minute and try again.";
+        TempData["StatusMessage"] = "If this address still needs verification, TaskFlow may send a new code. If it does not arrive, wait briefly and try again.";
         return RedirectToAction(nameof(VerifyEmail), new { ticket });
     }
 
@@ -283,7 +279,7 @@ public sealed class AccountController(
         var user = int.TryParse(userId, out _) ? await userManager.FindByIdAsync(userId) : null;
         if (user?.Email is null) return View("AccountLinkInvalid");
 
-        TempData["StatusMessage"] = "This link no longer confirms your email automatically. Request a 6-digit code below to finish verifying this address.";
+        TempData["StatusMessage"] = "This link no longer confirms your email automatically. Request a code below to finish verifying this address.";
         return RedirectToAction(nameof(VerifyEmail), new { ticket = CreateVerifyTicket(user.Email) });
     }
 
@@ -377,7 +373,6 @@ public sealed class AccountController(
         // The pending-email cookie is issued for every request so the next page and the
         // response do not disclose whether the account exists.
         SetPendingRecoveryCookie(model.Email);
-        TempData["StatusMessage"] = GenericRecoveryRequestMessage;
         return RedirectToAction(nameof(VerifyRecoveryCode));
     }
 
@@ -452,7 +447,7 @@ public sealed class AccountController(
         if (user is not null && !string.IsNullOrWhiteSpace(user.Email))
             await RequestPasswordRecoveryCodeSafeAsync(user);
 
-        TempData["StatusMessage"] = GenericRecoveryResendMessage;
+        TempData["StatusMessage"] = "If you receive a new code, use the most recent one.";
         return RedirectToAction(nameof(VerifyRecoveryCode));
     }
 
@@ -537,7 +532,9 @@ public sealed class AccountController(
     {
         try
         {
-            await emailOtpService.RequestPasswordRecoveryCodeAsync(user);
+            var outcome = await emailOtpService.RequestPasswordRecoveryCodeAsync(user);
+            logger.LogInformation("Password recovery email request outcome: {Outcome}. Trace: {TraceId}.",
+                outcome, HttpContext.TraceIdentifier);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

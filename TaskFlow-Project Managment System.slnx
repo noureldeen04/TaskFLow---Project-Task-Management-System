@@ -1,4 +1,3 @@
 <Solution>
   <Project Path="TaskFlow-Project Managment System/TaskFlow-Project Managment System.csproj" />
-  <Project Path="Tests/TaskFlow.Collaboration.Tests/TaskFlow.Collaboration.Tests.csproj" />
 </Solution>

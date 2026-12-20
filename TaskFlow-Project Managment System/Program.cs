@@ -10,6 +10,19 @@ namespace TaskFlow_Project_Managment_System
         {
             var builder = WebApplication.CreateBuilder(args);
 
+            // Keep deployment values out of Git while retaining environment and User Secrets overrides.
+            var sources = builder.Configuration.Sources;
+            var defaults = sources.OfType<Microsoft.Extensions.Configuration.Json.JsonConfigurationSource>()
+                .First(source => source.Path == "appsettings.json");
+            sources.Insert(sources.IndexOf(defaults) + 1,
+                new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource
+                {
+                    FileProvider = defaults.FileProvider,
+                    Path = "appsettings.Local.json",
+                    Optional = true,
+                    ReloadOnChange = defaults.ReloadOnChange
+                });
+
             builder.Services.AddTaskFlowServices(builder.Configuration, builder.Environment);
 
             var app = builder.Build();
@@ -18,6 +31,7 @@ namespace TaskFlow_Project_Managment_System
             if (!app.Environment.IsDevelopment())
             {
                 app.UseExceptionHandler("/Home/Error");
+                app.UseAccountHttps();
             }
 
             app.UseRouting();

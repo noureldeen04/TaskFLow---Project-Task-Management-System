@@ -1,5 +1,4 @@
 using System.Data;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -32,7 +31,7 @@ public enum OtpVerificationOutcome
 }
 
 /// <summary>
-/// Issues and verifies the 6-digit registration and password-recovery email codes. The OTP
+/// Issues and verifies the registration and password-recovery email codes. The OTP
 /// itself is never persisted or logged. Only an HMAC-SHA256 digest bound to the user, purpose
 /// and expiry is stored, inside the existing Identity AspNetUserTokens table. Attempts and
 /// resend counters are persisted with that state, and are mutated inside serializable
@@ -49,10 +48,7 @@ public sealed class EmailOtpService(
     public const string RegistrationPurpose = "Registration";
     public const string PasswordRecoveryPurpose = "PasswordRecovery";
     private const string Provider = "TaskFlow.EmailOtp";
-    private const int MaxAttempts = 5;
     private const int DailyLimitPerAccount = 10;
-    private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan ResendCooldown = TimeSpan.FromSeconds(60);
     private const int SecondsPerDay = 86_400;
 
     public Task<OtpRequestOutcome> RequestRegistrationCodeAsync(User user, CancellationToken cancellationToken = default)
@@ -102,7 +98,7 @@ public sealed class EmailOtpService(
 
             if (previous is not null)
             {
-                if (previous.LastSentUtc > now.Add(-ResendCooldown).ToUnixTimeSeconds())
+                if (previous.LastSentUtc > now.AddSeconds(-options.Value.ResendCooldownSeconds).ToUnixTimeSeconds())
                     return OtpRequestOutcome.Cooldown;
 
                 var previousDay = previous.DailyDay;
@@ -117,7 +113,7 @@ public sealed class EmailOtpService(
                 dailyCount = 1;
             }
 
-            expiresUtc = now.Add(Lifetime).ToUnixTimeSeconds();
+            expiresUtc = now.AddMinutes(options.Value.ExpiryMinutes).ToUnixTimeSeconds();
             code = GenerateCode();
             hash = ComputeHash(user.Id, purpose, expiresUtc, code);
 
@@ -191,7 +187,7 @@ public sealed class EmailOtpService(
         bool confirmEmailOnSuccess,
         CancellationToken cancellationToken)
     {
-        if (!IsSixDigitCode(code)) return OtpVerificationOutcome.Invalid;
+        if (!IsValidCode(code)) return OtpVerificationOutcome.Invalid;
 
         var now = DateTimeOffset.UtcNow;
 
@@ -210,7 +206,7 @@ public sealed class EmailOtpService(
                 return OtpVerificationOutcome.ExpiredOrUsed;
             }
 
-            if (state.ExpiresUtc <= now.ToUnixTimeSeconds() || state.Attempts >= MaxAttempts)
+            if (state.ExpiresUtc <= now.ToUnixTimeSeconds() || state.Attempts >= options.Value.MaxAttempts)
             {
                 // Keep the persisted row so the resend cooldown and per-account daily counter
                 // survive an expired/exhausted code. The code itself is already unusable.
@@ -226,7 +222,7 @@ public sealed class EmailOtpService(
                 token.Value = JsonSerializer.Serialize(state with { Attempts = attempts });
                 await db.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
-                return attempts >= MaxAttempts
+                return attempts >= options.Value.MaxAttempts
                     ? OtpVerificationOutcome.TooManyAttempts
                     : OtpVerificationOutcome.Invalid;
             }
@@ -321,21 +317,20 @@ public sealed class EmailOtpService(
         }
     }
 
-    private static string GenerateCode() =>
-        RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
+    private string GenerateCode() => RandomNumberGenerator.GetString("0123456789", options.Value.Length);
 
-    private static bool IsSixDigitCode(string code) =>
-        !string.IsNullOrEmpty(code) && code.Length == 6 && code.All(char.IsAsciiDigit);
+    private bool IsValidCode(string code) =>
+        !string.IsNullOrEmpty(code) && code.Length == options.Value.Length && code.All(char.IsAsciiDigit);
 
-    private static string BuildEmailBody(string code, string purpose)
+    private string BuildEmailBody(string code, string purpose)
     {
         var safeCode = System.Net.WebUtility.HtmlEncode(code);
         var heading = purpose == PasswordRecoveryPurpose
             ? "Reset your TaskFlow password"
             : "Verify your email address";
         var lead = purpose == PasswordRecoveryPurpose
-            ? "Use the 6-digit code below to continue resetting your TaskFlow password."
-            : "Use the 6-digit code below to finish creating your TaskFlow account.";
+            ? $"Use the {code.Length}-digit code below to continue resetting your TaskFlow password."
+            : $"Use the {code.Length}-digit code below to finish creating your TaskFlow account.";
         var title = purpose == PasswordRecoveryPurpose
             ? "Reset your TaskFlow password"
             : "Verify your TaskFlow email";
@@ -358,7 +353,7 @@ public sealed class EmailOtpService(
                           <h1 style="margin:16px 0 8px;font-size:24px;line-height:1.25;color:#111827;">{{heading}}</h1>
                           <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#4b5563;">{{lead}}</p>
                           <div style="margin:0 0 20px;padding:18px 12px;text-align:center;background:#f5f3ff;border:1px solid #ddd6fe;border-radius:12px;font-size:34px;font-weight:700;letter-spacing:10px;color:#3730a3;">{{safeCode}}</div>
-                          <p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#4b5563;">This code expires in <strong>5 minutes</strong>.</p>
+                          <p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#4b5563;">This code expires in <strong>{{options.Value.ExpiryMinutes}} minute{{(options.Value.ExpiryMinutes == 1 ? "" : "s")}}</strong>.</p>
                           <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#b91c1c;"><strong>Do not share this code with anyone.</strong> TaskFlow will never ask you for it.</p>
                           <p style="margin:0;font-size:13px;line-height:1.6;color:#6b7280;">If you did not request this email, you can safely ignore it.</p>
                         </td>

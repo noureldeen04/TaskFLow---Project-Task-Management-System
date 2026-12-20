@@ -27,13 +27,13 @@ public sealed class SmtpAccountEmailSender(
         MailAddress recipientAddress;
         try
         {
-            fromAddress = new MailAddress(_options.FromAddress, _options.FromDisplayName, Encoding.UTF8);
+            fromAddress = new MailAddress(_options.SenderEmail, _options.SenderName, Encoding.UTF8);
             recipientAddress = new MailAddress(recipient);
         }
         catch (FormatException)
         {
             logger.LogError("SMTP sender or recipient address failed email-address validation.");
-            throw new InvalidOperationException("Configure valid Smtp:FromAddress and provide a valid recipient address.");
+            throw new InvalidOperationException("Configure valid SmtpSettings:SenderEmail and provide a valid recipient address.");
         }
 
         using var message = new MailMessage
@@ -52,8 +52,7 @@ public sealed class SmtpAccountEmailSender(
             UseDefaultCredentials = false,
             Timeout = 20000
         };
-        if (!string.IsNullOrWhiteSpace(_options.Username))
-            client.Credentials = new NetworkCredential(_options.Username, _options.Password);
+        client.Credentials = new NetworkCredential(_options.Username, _options.Password);
 
 #pragma warning disable SYSLIB0014
         try
@@ -62,30 +61,15 @@ public sealed class SmtpAccountEmailSender(
             await client.SendMailAsync(message, cancellationToken);
             logger.LogInformation("The configured SMTP server accepted an account email message.");
         }
-        catch (SmtpException exception)
-        {
-            logger.LogError(
-                "SMTP did not accept an account email message via {SmtpHost}:{SmtpPort} (TLS={TlsEnabled}). Status: {SmtpStatus}; failure type: {FailureType}.",
-                _options.Host,
-                _options.Port,
-                _options.EnableSsl,
-                exception.StatusCode,
-                exception.GetType().Name);
-            throw;
-        }
         catch (OperationCanceledException)
         {
             throw;
         }
         catch (Exception exception)
         {
-            logger.LogError(
-                "SMTP account email failed via {SmtpHost}:{SmtpPort} (TLS={TlsEnabled}); failure type: {FailureType}.",
-                _options.Host,
-                _options.Port,
-                _options.EnableSsl,
-                exception.GetType().Name);
-            throw;
+            logger.LogError("SMTP delivery failed. Failure type: {FailureType}. Status: {Status}.",
+                exception.GetType().Name, (exception as SmtpException)?.StatusCode);
+            throw new SmtpException("SMTP delivery failed. Check the SMTP settings and provider status.");
         }
 #pragma warning restore SYSLIB0014
     }

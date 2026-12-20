@@ -51,14 +51,14 @@ public sealed class VerifyEmailViewModel
     [Required]
     public string Ticket { get; set; } = string.Empty;
 
-    [Required, StringLength(6, MinimumLength = 6), RegularExpression(@"^\d{6}$", ErrorMessage = "Enter the 6-digit code from the email.")]
+    [Required, RegularExpression(@"^[0-9]{6,12}$", ErrorMessage = "Enter the numeric code from the email.")]
     [Display(Name = "Verification code")]
     public string Code { get; set; } = string.Empty;
 }
 
 public sealed class PasswordRecoveryOtpViewModel
 {
-    [Required, StringLength(6, MinimumLength = 6), RegularExpression(@"^\d{6}$", ErrorMessage = "Enter the 6-digit code from the email.")]
+    [Required, RegularExpression(@"^[0-9]{6,12}$", ErrorMessage = "Enter the numeric code from the email.")]
     [Display(Name = "Verification code")]
     public string Code { get; set; } = string.Empty;
 }

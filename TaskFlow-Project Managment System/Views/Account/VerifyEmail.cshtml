@@ -1,3 +1,4 @@
+@inject Microsoft.Extensions.Options.IOptions<TaskFlow_Project_Managment_System.Services.OtpOptions> Otp
 @model VerifyEmailViewModel
 @{
     ViewData["Title"] = "Verify your email";
@@ -6,7 +7,7 @@
 <section class="auth-card auth-card-wide">
     <div class="auth-eyebrow">Verify email</div>
     <h1>Check your inbox</h1>
-    <p class="auth-subtitle mb-4">Enter the 6-digit code sent to @emailHint. The code expires in 5 minutes.</p>
+    <p class="auth-subtitle mb-4">Enter the @(Otp.Value.Length)-digit code sent to @emailHint. The code expires in @Otp.Value.ExpiryMinutes @(Otp.Value.ExpiryMinutes == 1 ? "minute" : "minutes").</p>
     @if (ViewBag.StatusMessage is string statusMessage)
     {
         <p class="alert alert-info" role="status">@statusMessage</p>
@@ -20,7 +21,7 @@
         <input asp-for="Ticket" type="hidden" />
         <div class="mb-4">
             <label asp-for="Code" class="form-label"></label>
-            <input asp-for="Code" class="form-control" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" />
+            <input asp-for="Code" class="form-control" inputmode="numeric" autocomplete="one-time-code" maxlength="@Otp.Value.Length" pattern="@($"[0-9]{{{Otp.Value.Length}}}")" />
             <span asp-validation-for="Code" class="text-danger"></span>
         </div>
         <button type="submit" class="btn auth-submit w-100">Verify email</button>

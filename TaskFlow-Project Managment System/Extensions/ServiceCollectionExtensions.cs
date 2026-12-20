@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,13 @@ namespace TaskFlow_Project_Managment_System.Extensions
     /// </summary>
     public static class ServiceCollectionExtensions
     {
+        // Secure cookies cannot survive an HTTP login or recovery redirect.
+        public static void UseAccountHttps(this IApplicationBuilder app)
+        {
+            app.UseWhen(context => context.Request.Path.StartsWithSegments("/Account"),
+                branch => branch.UseHttpsRedirection());
+        }
+
         public static IServiceCollection AddTaskFlowServices(this IServiceCollection services,
             IConfiguration configuration, IWebHostEnvironment environment)
         {
@@ -32,6 +40,7 @@ namespace TaskFlow_Project_Managment_System.Extensions
         /// <summary>MVC, the secure-by-default authorization policy, caching and SignalR.</summary>
         public static IServiceCollection AddWebServices(this IServiceCollection services)
         {
+            services.AddHttpsRedirection(options => options.HttpsPort = 443);
             services.AddControllersWithViews();
             services.AddAuthorization(options =>
             {
@@ -76,7 +85,22 @@ namespace TaskFlow_Project_Managment_System.Extensions
             Directory.CreateDirectory(keyPath);
             var dataProtection = services.AddDataProtection()
                 .PersistKeysToFileSystem(new DirectoryInfo(keyPath));
-            if (OperatingSystem.IsWindows())
+            // Shared IIS pools may lack a user profile. Keep the PFX outside the site
+            // and its password in the host's environment, separate from the key ring.
+            var certificatePassword = configuration["DataProtection:CertificatePassword"];
+            var certificatePath = Path.Combine(keyPath, "..", "certs", "taskflow.pfx");
+            if (!string.IsNullOrEmpty(certificatePassword) || File.Exists(certificatePath))
+            {
+                if (string.IsNullOrWhiteSpace(certificatePassword) || !File.Exists(certificatePath))
+                    throw new InvalidOperationException("Data Protection requires both taskflow.pfx and DataProtection:CertificatePassword.");
+
+                var certificate = X509CertificateLoader.LoadPkcs12FromFile(certificatePath, certificatePassword,
+                    X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.EphemeralKeySet);
+                if (!certificate.HasPrivateKey || certificate.GetRSAPublicKey() is null)
+                    throw new InvalidOperationException("The Data Protection certificate requires an RSA private key.");
+                dataProtection.ProtectKeysWithCertificate(certificate);
+            }
+            else if (OperatingSystem.IsWindows() && configuration.GetValue("DataProtection:UseDpapi", true))
                 dataProtection.ProtectKeysWithDpapi();
             return services;
         }
@@ -120,13 +144,10 @@ namespace TaskFlow_Project_Managment_System.Extensions
             return services;
         }
 
-        /// <summary>SMTP settings (validated at startup) and the account email sender.</summary>
+        /// <summary>SMTP settings (validated when sending) and the account email sender.</summary>
         public static IServiceCollection AddEmailServices(this IServiceCollection services)
         {
-            services.AddSingleton<IValidateOptions<SmtpEmailOptions>, SmtpEmailOptionsValidator>();
-            services.AddOptions<SmtpEmailOptions>()
-                .BindConfiguration("Smtp")
-                .ValidateOnStart();
+            services.AddOptions<SmtpEmailOptions>().BindConfiguration("SmtpSettings");
             services.AddTransient<IAccountEmailSender, SmtpAccountEmailSender>();
             return services;
         }
@@ -135,7 +156,7 @@ namespace TaskFlow_Project_Managment_System.Extensions
         public static IServiceCollection AddOtpServices(this IServiceCollection services, IConfiguration configuration)
         {
             var otpSecret = configuration["Otp:HmacSecret"];
-            var smtpPassword = configuration["Smtp:Password"];
+            var smtpPassword = configuration["SmtpSettings:Password"];
             if (!string.IsNullOrWhiteSpace(otpSecret) &&
                 string.Equals(otpSecret, smtpPassword, StringComparison.Ordinal))
             {
